@@ -70,6 +70,11 @@ public class MainActivity extends Activity {
         scanModels();
         log("תיקיית מודלים: " + modelDir().getAbsolutePath());
         log(deviceInfo());
+        // מצב בדיקה אוטומטית: אם קיים הקובץ Hakarian/autotest - טוען ומקריא מיד
+        if (new File(modelDir(), "autotest").exists()) {
+            log("מצב בדיקה אוטומטית");
+            speak(input.getText().toString());
+        }
     }
 
     @Override
@@ -175,7 +180,25 @@ public class MainActivity extends Activity {
         speedBtn.setText("קצב (length_scale): " + SPEEDS[speedIdx]);
     }
 
+    /** שומר כל שורת לוג גם ל-Hakarian/log.txt (כדי שאפשר יהיה לשלוח אותו). */
+    private synchronized void appendLogFile(String s) {
+        try {
+            File dir = modelDir();
+            if (!dir.isDirectory()) return;
+            FileOutputStream out = new FileOutputStream(new File(dir, "log.txt"), true);
+            try {
+                String line = new java.text.SimpleDateFormat("HH:mm:ss", Locale.ROOT).format(new java.util.Date())
+                        + " " + s + "\n";
+                out.write(line.getBytes("UTF-8"));
+            } finally {
+                out.close();
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
     private void log(final String s) {
+        appendLogFile(s);
         runOnUiThread(new Runnable() {
             @Override public void run() {
                 logView.append(s + "\n");
