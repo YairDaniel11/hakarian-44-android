@@ -11,42 +11,44 @@ permissions:
   contents: write
 
 env:
-  # גרסת ONNX Runtime שנבנית מקוד מקור לאנדרואיד 4.4 (API 19).
-  # החבילות המוכנות של ORT דורשות API 21 ומעלה, לכן בונים בעצמנו.
+  # ONNX Runtime נבנה מקוד מקור: החבילות המוכנות דורשות API 21 ומעלה.
   # המאגר microsoft/onnxruntime לא זמין יותר ב-GitHub; משתמשים בעותק (fork) של intel עם אותו קוד.
   ORT_REPO: https://github.com/intel/onnxruntime.git
   ORT_VERSION: v1.16.0
   NDK_VERSION: 25.2.9519653   # NDK r25c - האחרון שתומך ב-API 19
-  ANDROID_ABI: armeabi-v7a
-  ANDROID_API: 19
 
 jobs:
-  build:
+  # בניית ORT לכל ארכיטקטורה במקביל:
+  #  armeabi-v7a / API 19 - המכשיר (Qin 1S+)
+  #  x86_64 / API 21      - בדיקה במחשב ב"גשר" (ארכיטקטורות 64 ביט מתחילות ב-API 21)
+  ort:
     runs-on: ubuntu-22.04
+    strategy:
+      matrix:
+        include:
+          - abi: armeabi-v7a
+            api: 19
+          - abi: x86_64
+            api: 21
     steps:
-      - uses: actions/checkout@v4
-
-      - name: Set up JDK 17
-        uses: actions/setup-java@v4
-        with:
-          distribution: 'temurin'
-          java-version: '17'
-
       - name: Install NDK
         run: |
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;${NDK_VERSION}" > /dev/null
           echo "NDK_HOME=$ANDROID_HOME/ndk/${NDK_VERSION}" >> "$GITHUB_ENV"
 
-      # בניית ORT לוקחת זמן רב, לכן שומרים אותה במטמון. לשינוי דגלי הבנייה - להעלות את v1 בסוף המפתח.
-      - name: Cache ONNX Runtime build
+      # בניית ORT לוקחת כ-20 דקות, לכן שומרים במטמון. לשינוי דגלי הבנייה - להעלות את v1 בסוף המפתח.
+      - name: Restore ONNX Runtime from cache
         id: ort-cache
         uses: actions/cache/restore@v4
         with:
           path: ort-out
-          key: ort-${{ env.ORT_VERSION }}-${{ env.ANDROID_ABI }}-api${{ env.ANDROID_API }}-ndk${{ env.NDK_VERSION }}-v1
+          key: ort-${{ env.ORT_VERSION }}-${{ matrix.abi }}-api${{ matrix.api }}-ndk${{ env.NDK_VERSION }}-v1
 
-      - name: Build ONNX Runtime for API 19
+      - name: Build ONNX Runtime
         if: steps.ort-cache.outputs.cache-hit != 'true'
+        env:
+          ABI: ${{ matrix.abi }}
+          API: ${{ matrix.api }}
         run: |
           python3 -m pip install --quiet "cmake>=3.26,<3.30" ninja
           # בלי submodules: התלויות יורדות דרך cmake/deps.txt (FetchContent)
@@ -61,8 +63,8 @@ jobs:
             --android \
             --android_sdk_path "$ANDROID_HOME" \
             --android_ndk_path "$NDK_HOME" \
-            --android_abi "$ANDROID_ABI" \
-            --android_api "$ANDROID_API" \
+            --android_abi "$ABI" \
+            --android_api "$API" \
             --build_shared_lib \
             --skip_tests \
             --skip_submodule_sync \
@@ -71,15 +73,14 @@ jobs:
             --cmake_generator Ninja \
             --cmake_extra_defines "FETCHCONTENT_SOURCE_DIR_EIGEN=$EIGEN_DIR"
           cd ..
-          mkdir -p "ort-out/lib/$ANDROID_ABI" ort-out/include
-          cp ort-build/MinSizeRel/libonnxruntime.so "ort-out/lib/$ANDROID_ABI/"
+          mkdir -p "ort-out/lib/$ABI" ort-out/include
+          cp ort-build/MinSizeRel/libonnxruntime.so "ort-out/lib/$ABI/"
           cp ort-src/include/onnxruntime/core/session/*.h ort-out/include/
-          "$NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip" --strip-unneeded "ort-out/lib/$ANDROID_ABI/libonnxruntime.so"
-          # מוחקים את קוד המקור: יש בו Gradle wrapper jars שמכשילים את בדיקת setup-gradle
+          "$NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip" --strip-unneeded "ort-out/lib/$ABI/libonnxruntime.so"
           rm -rf ort-src ort-build eigen-src
 
       # שומרים במטמון מיד אחרי הבנייה, גם אם שלב מאוחר יותר ייכשל
-      - name: Save ONNX Runtime build to cache
+      - name: Save ONNX Runtime to cache
         if: steps.ort-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         with:
@@ -88,11 +89,41 @@ jobs:
 
       - name: Show ORT library info
         run: |
-          ls -la "ort-out/lib/$ANDROID_ABI"
-          "$NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf" -d "ort-out/lib/$ANDROID_ABI/libonnxruntime.so" | grep -E "NEEDED|SONAME" || true
+          ls -la "ort-out/lib/${{ matrix.abi }}"
+          "$NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf" -d "ort-out/lib/${{ matrix.abi }}/libonnxruntime.so" | grep -E "NEEDED|SONAME" || true
 
-      - name: Copy ORT into the app
-        run: cp -r ort-out app/src/main/cpp/ort
+      - name: Upload ORT
+        uses: actions/upload-artifact@v4
+        with:
+          name: ort-${{ matrix.abi }}
+          path: ort-out
+          retention-days: 3
+
+  app:
+    needs: ort
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Install NDK
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;${NDK_VERSION}" > /dev/null
+
+      # מאחד את ORT של כל הארכיטקטורות: include/ + lib/<abi>/
+      - name: Download ORT
+        uses: actions/download-artifact@v4
+        with:
+          pattern: ort-*
+          merge-multiple: true
+          path: app/src/main/cpp/ort
+
+      - name: Show ORT in app
+        run: find app/src/main/cpp/ort -name "*.so" -exec ls -la {} \;
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
@@ -120,5 +151,5 @@ jobs:
           TAG="build-${{ github.run_number }}"
           gh release create "$TAG" app/build/outputs/apk/debug/*.apk \
             --title "Build ${{ github.run_number }}" \
-            --notes "גרסת ניסיון של מנוע הקול. מינימום אנדרואיד 4.4." \
+            --notes "גרסת ניסיון של מנוע הקול. מינימום אנדרואיד 4.4. כולל armeabi-v7a (מכשיר) ו-x86_64 (בדיקה ב'גשר')." \
             --latest

@@ -94,6 +94,8 @@ public class MainActivity extends Activity {
         root.setOrientation(LinearLayout.VERTICAL);
         int p = dp(8);
         root.setPadding(p, p, p, p);
+        // RTL גם כששפת המכשיר אינה עברית (API 17+)
+        if (Build.VERSION.SDK_INT >= 17) root.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
 
         TextView title = new TextView(this);
         title.setText("הקריין 4.4 - ניסיון מנוע");
@@ -121,6 +123,11 @@ public class MainActivity extends Activity {
         input.setText(SAMPLE);
         input.setMinLines(3);
         input.setGravity(Gravity.TOP | Gravity.LEFT);
+        // טקסט IPA הוא משמאל לימין
+        if (Build.VERSION.SDK_INT >= 17) {
+            input.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
+            input.setTextDirection(View.TEXT_DIRECTION_LTR);
+        }
         root.addView(input, new LinearLayout.LayoutParams(-1, -2));
 
         button(root, "טען טקסט מ-test.txt", new View.OnClickListener() {
@@ -141,6 +148,7 @@ public class MainActivity extends Activity {
 
         logView = new TextView(this);
         logView.setTextSize(13);
+        logView.setGravity(Gravity.RIGHT);
         logView.setPadding(0, p, 0, 0);
         root.addView(logView);
 
@@ -204,16 +212,26 @@ public class MainActivity extends Activity {
         log("נמצאו " + models.size() + " קבצי onnx");
     }
 
-    /** מחפש את קובץ ההגדרות של המודל: x.onnx.json, x.json, x.config.json, config.json */
+    /** מחפש את קובץ ההגדרות של המודל: x.onnx.json, x.json, x.config.json, config.json, model.config.json, או json יחיד בתיקייה */
     private static File findConfig(File model) {
         String base = model.getName().substring(0, model.getName().length() - 5);
         File dir = model.getParentFile();
-        String[] names = {model.getName() + ".json", base + ".json", base + ".config.json", "config.json"};
+        String[] names = {model.getName() + ".json", base + ".json", base + ".config.json", "config.json", "model.config.json"};
         for (String n : names) {
             File f = new File(dir, n);
             if (f.isFile()) return f;
         }
-        return null;
+        File only = null;
+        File[] files = dir.listFiles();
+        if (files != null) {
+            for (File f : files) {
+                if (f.isFile() && f.getName().toLowerCase(Locale.ROOT).endsWith(".json")) {
+                    if (only != null) return null; // יותר מאחד - לא מנחשים
+                    only = f;
+                }
+            }
+        }
+        return only;
     }
 
     private void loadModel() {

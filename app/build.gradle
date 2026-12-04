@@ -14,7 +14,8 @@ android {
         versionName "0.1"
 
         ndk {
-            abiFilters 'armeabi-v7a'
+            // armeabi-v7a למכשיר; x86_64 לבדיקה במחשב ("גשר")
+            abiFilters 'armeabi-v7a', 'x86_64'
         }
         externalNativeBuild {
             cmake {
