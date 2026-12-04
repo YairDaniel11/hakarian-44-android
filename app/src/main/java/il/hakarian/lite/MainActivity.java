@@ -242,28 +242,33 @@ public class MainActivity extends Activity {
             log("אזהרה: הקובץ גדול מ-150MB - כנראה זה לא מודל קול (אולי מודל הניקוד). ייתכן שלא ייטען.");
         }
         worker.execute(new Runnable() {
-            @Override public void run() {
-                try {
-                    File cfg = findConfig(model);
-                    if (cfg == null) { log("לא נמצא קובץ json ליד " + model.getName()); return; }
-                    PiperVoice v = PiperVoice.fromConfig(cfg);
-                    freeModel();
-                    log("טוען " + model.getName() + " עם " + threads + " תהליכונים...");
-                    long t0 = System.currentTimeMillis();
-                    long h = Native.load(model.getAbsolutePath(), threads);
-                    long dt = System.currentTimeMillis() - t0;
-                    if (h == 0) { log("שגיאה בטעינה: " + Native.lastError()); return; }
-                    voice = v;
-                    handle = h;
-                    log("נטען ב-" + dt + "ms. כניסות: " + Native.inputs(h)
-                            + ". קצב דגימה " + v.sampleRate + ", פונמות " + v.idMap.size()
-                            + (v.skippedKeys > 0 ? " (דולגו " + v.skippedKeys + ")" : ""));
-                    log(memInfo());
-                } catch (Throwable t) {
-                    log("שגיאה: " + t);
-                }
-            }
+            @Override public void run() { doLoad(model, threads); }
         });
+    }
+
+    /** טעינת מודל (רץ ב-worker). מחזיר true בהצלחה. */
+    private boolean doLoad(File model, int threads) {
+        try {
+            File cfg = findConfig(model);
+            if (cfg == null) { log("לא נמצא קובץ json ליד " + model.getName()); return false; }
+            PiperVoice v = PiperVoice.fromConfig(cfg);
+            freeModel();
+            log("טוען " + model.getName() + " עם " + threads + " תהליכונים... (יכול לקחת זמן)");
+            long t0 = System.currentTimeMillis();
+            long h = Native.load(model.getAbsolutePath(), threads);
+            long dt = System.currentTimeMillis() - t0;
+            if (h == 0) { log("שגיאה בטעינה: " + Native.lastError()); return false; }
+            voice = v;
+            handle = h;
+            log("נטען ב-" + dt + "ms. כניסות: " + Native.inputs(h)
+                    + ". קצב דגימה " + v.sampleRate + ", פונמות " + v.idMap.size()
+                    + (v.skippedKeys > 0 ? " (דולגו " + v.skippedKeys + ")" : ""));
+            log(memInfo());
+            return true;
+        } catch (Throwable t) {
+            log("שגיאה: " + t);
+            return false;
+        }
     }
 
     private void freeModel() {
@@ -313,9 +318,15 @@ public class MainActivity extends Activity {
         final int myGen = ++gen;
         stopFlag = false;
         final float speed = SPEEDS[speedIdx];
+        final File autoModel = models.isEmpty() ? null : models.get(modelIdx);
+        final int autoThreads = THREADS[threadsIdx];
         worker.execute(new Runnable() {
             @Override public void run() {
-                if (handle == 0 || voice == null) { log("יש לטעון מודל קודם"); return; }
+                if (handle == 0 || voice == null) {
+                    // טעינה אוטומטית של המודל הנבחר בלחיצה על "הקרא"
+                    if (autoModel == null) { log("אין מודל. העתק קבצי onnx+json ל-" + modelDir()); return; }
+                    if (!doLoad(autoModel, autoThreads)) return;
+                }
                 final PiperVoice v = voice;
                 final LinkedBlockingQueue<short[]> queue = new LinkedBlockingQueue<>();
                 Thread player = new Thread(new Runnable() {
