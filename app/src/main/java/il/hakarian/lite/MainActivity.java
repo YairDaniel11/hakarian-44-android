@@ -71,7 +71,7 @@ public class MainActivity extends Activity {
         log("תיקיית מודלים: " + modelDir().getAbsolutePath());
         log(deviceInfo());
         // מצב בדיקה אוטומטית: אם קיים הקובץ Hakarian/autotest - טוען ומקריא מיד
-        if (new File(modelDir(), "autotest").exists()) {
+        if (new File(workDir(), "autotest").exists()) {
             log("מצב בדיקה אוטומטית");
             speak(input.getText().toString());
         }
@@ -147,6 +147,9 @@ public class MainActivity extends Activity {
         button(root, "שמור WAV אחרון", new View.OnClickListener() {
             @Override public void onClick(View v) { saveWav(); }
         });
+        button(root, "ייצוא לוגים (שיתוף)", new View.OnClickListener() {
+            @Override public void onClick(View v) { exportLogs(); }
+        });
         button(root, "רענן רשימת מודלים", new View.OnClickListener() {
             @Override public void onClick(View v) { scanModels(); }
         });
@@ -183,7 +186,7 @@ public class MainActivity extends Activity {
     /** שומר כל שורת לוג גם ל-Hakarian/log.txt (כדי שאפשר יהיה לשלוח אותו). */
     private synchronized void appendLogFile(String s) {
         try {
-            File dir = modelDir();
+            File dir = workDir();
             if (!dir.isDirectory()) return;
             FileOutputStream out = new FileOutputStream(new File(dir, "log.txt"), true);
             try {
@@ -214,6 +217,33 @@ public class MainActivity extends Activity {
     }
 
     // ---------- models ----------
+
+    /** שולח את הלוג דרך תפריט השיתוף (טקסט, ובאנדרואיד ישן גם הקובץ log.txt). */
+    private void exportLogs() {
+        String text = "הקריין 4.4 - לוג\n" + deviceInfo() + "\n\n" + logView.getText();
+        android.content.Intent send = new android.content.Intent(android.content.Intent.ACTION_SEND);
+        send.setType("text/plain");
+        send.putExtra(android.content.Intent.EXTRA_SUBJECT, "לוג הקריין 4.4");
+        send.putExtra(android.content.Intent.EXTRA_TEXT, text);
+        File f = new File(workDir(), "log.txt");
+        // file:// מותר רק עד אנדרואיד 6 (באנדרואיד 7+ נשלח טקסט בלבד)
+        if (Build.VERSION.SDK_INT < 24 && f.isFile()) {
+            send.putExtra(android.content.Intent.EXTRA_STREAM, android.net.Uri.fromFile(f));
+        }
+        try {
+            startActivity(android.content.Intent.createChooser(send, "שליחת לוג"));
+        } catch (Throwable t) {
+            log("אין אפליקציה לשיתוף: " + t.getMessage());
+        }
+    }
+
+    /** תיקיית עבודה: Hakarian בזיכרון, ואם אין אליה גישה (אנדרואיד חדש) - התיקייה הפרטית של האפליקציה. */
+    private File workDir() {
+        File d = modelDir();
+        if (d.isDirectory() && d.canWrite()) return d;
+        File ext = getExternalFilesDir(null);
+        return ext != null ? ext : d;
+    }
 
     private File modelDir() {
         return new File(Environment.getExternalStorageDirectory(), "Hakarian");
@@ -303,7 +333,7 @@ public class MainActivity extends Activity {
     }
 
     private void loadTestText() {
-        File f = new File(modelDir(), "test.txt");
+        File f = new File(workDir(), "test.txt");
         try {
             input.setText(PiperVoice.readUtf8(f).trim());
             log("נטען " + f);
