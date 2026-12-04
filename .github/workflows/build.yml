@@ -40,7 +40,7 @@ jobs:
       # בניית ORT לוקחת זמן רב, לכן שומרים אותה במטמון. לשינוי דגלי הבנייה - להעלות את v1 בסוף המפתח.
       - name: Cache ONNX Runtime build
         id: ort-cache
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: ort-out
           key: ort-${{ env.ORT_VERSION }}-${{ env.ANDROID_ABI }}-api${{ env.ANDROID_API }}-ndk${{ env.NDK_VERSION }}-v1
@@ -75,6 +75,16 @@ jobs:
           cp ort-build/MinSizeRel/libonnxruntime.so "ort-out/lib/$ANDROID_ABI/"
           cp ort-src/include/onnxruntime/core/session/*.h ort-out/include/
           "$NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip" --strip-unneeded "ort-out/lib/$ANDROID_ABI/libonnxruntime.so"
+          # מוחקים את קוד המקור: יש בו Gradle wrapper jars שמכשילים את בדיקת setup-gradle
+          rm -rf ort-src ort-build eigen-src
+
+      # שומרים במטמון מיד אחרי הבנייה, גם אם שלב מאוחר יותר ייכשל
+      - name: Save ONNX Runtime build to cache
+        if: steps.ort-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ort-out
+          key: ${{ steps.ort-cache.outputs.cache-primary-key }}
 
       - name: Show ORT library info
         run: |
