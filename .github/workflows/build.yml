@@ -1,0 +1,108 @@
+name: Build APK
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  # גרסת ONNX Runtime שנבנית מקוד מקור לאנדרואיד 4.4 (API 19).
+  # החבילות המוכנות של ORT דורשות API 21 ומעלה, לכן בונים בעצמנו.
+  ORT_VERSION: v1.16.3
+  NDK_VERSION: 25.2.9519653   # NDK r25c - האחרון שתומך ב-API 19
+  ANDROID_ABI: armeabi-v7a
+  ANDROID_API: 19
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Install NDK
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;${NDK_VERSION}" > /dev/null
+          echo "NDK_HOME=$ANDROID_HOME/ndk/${NDK_VERSION}" >> "$GITHUB_ENV"
+
+      # בניית ORT לוקחת זמן רב, לכן שומרים אותה במטמון. לשינוי דגלי הבנייה - להעלות את v1 בסוף המפתח.
+      - name: Cache ONNX Runtime build
+        id: ort-cache
+        uses: actions/cache@v4
+        with:
+          path: ort-out
+          key: ort-${{ env.ORT_VERSION }}-${{ env.ANDROID_ABI }}-api${{ env.ANDROID_API }}-ndk${{ env.NDK_VERSION }}-v1
+
+      - name: Build ONNX Runtime for API 19
+        if: steps.ort-cache.outputs.cache-hit != 'true'
+        run: |
+          python3 -m pip install --quiet "cmake>=3.26,<3.30" ninja
+          git clone --depth 1 --branch "$ORT_VERSION" --recursive --shallow-submodules \
+            https://github.com/microsoft/onnxruntime.git ort-src
+          cd ort-src
+          python3 tools/ci_build/build.py \
+            --build_dir ../ort-build \
+            --config MinSizeRel \
+            --android \
+            --android_sdk_path "$ANDROID_HOME" \
+            --android_ndk_path "$NDK_HOME" \
+            --android_abi "$ANDROID_ABI" \
+            --android_api "$ANDROID_API" \
+            --build_shared_lib \
+            --skip_tests \
+            --skip_submodule_sync \
+            --parallel \
+            --compile_no_warning_as_error \
+            --cmake_generator Ninja
+          cd ..
+          mkdir -p "ort-out/lib/$ANDROID_ABI" ort-out/include
+          cp ort-build/MinSizeRel/libonnxruntime.so "ort-out/lib/$ANDROID_ABI/"
+          cp ort-src/include/onnxruntime/core/session/*.h ort-out/include/
+          "$NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip" --strip-unneeded "ort-out/lib/$ANDROID_ABI/libonnxruntime.so"
+
+      - name: Show ORT library info
+        run: |
+          ls -la "ort-out/lib/$ANDROID_ABI"
+          "$NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf" -d "ort-out/lib/$ANDROID_ABI/libonnxruntime.so" | grep -E "NEEDED|SONAME" || true
+
+      - name: Copy ORT into the app
+        run: cp -r ort-out app/src/main/cpp/ort
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+
+      - name: Bump versionCode to run number
+        run: |
+          sed -i "s/versionCode [0-9]*/versionCode ${{ github.run_number }}/" app/build.gradle
+
+      - name: Build debug APK
+        run: gradle assembleDebug --no-daemon
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: hakarian-44
+          path: app/build/outputs/apk/debug/*.apk
+
+      - name: Publish to GitHub Release
+        if: github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="build-${{ github.run_number }}"
+          gh release create "$TAG" app/build/outputs/apk/debug/*.apk \
+            --title "Build ${{ github.run_number }}" \
+            --notes "גרסת ניסיון של מנוע הקול. מינימום אנדרואיד 4.4." \
+            --latest

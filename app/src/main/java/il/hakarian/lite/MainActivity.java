@@ -1,0 +1,463 @@
+package il.hakarian.lite;
+
+import android.Manifest;
+import android.app.Activity;
+import android.app.ActivityManager;
+import android.content.Context;
+import android.content.pm.PackageManager;
+import android.media.AudioFormat;
+import android.media.AudioManager;
+import android.media.AudioTrack;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.Debug;
+import android.os.Environment;
+import android.view.Gravity;
+import android.view.View;
+import android.widget.Button;
+import android.widget.EditText;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.LinkedBlockingQueue;
+
+/**
+ * מסך ניסיון: טעינת מודל קול (Piper/ONNX), הקראת טקסט IPA, ומדידת מהירות וזיכרון.
+ * כל הכפתורים נגישים במקשים (מכשירי מקשים כמו Qin).
+ */
+public class MainActivity extends Activity {
+
+    private static final String SAMPLE =
+            "ʃalˈom. ze nisajˈon ʃel hakaʁjˈan beʔandʁˈoid ʔaʁbˈa nekudˈa ʔaʁbˈa.";
+    private static final int[] THREADS = {1, 2, 4};
+    private static final float[] SPEEDS = {1.0f, 0.85f, 1.2f};
+    private static final short[] END = new short[0];
+
+    private final ExecutorService worker = Executors.newSingleThreadExecutor();
+    private final List<File> models = new ArrayList<>();
+    private int modelIdx, threadsIdx = 1, speedIdx;
+
+    private Button modelBtn, threadsBtn, speedBtn;
+    private EditText input;
+    private TextView logView;
+    private ScrollView scroll;
+
+    private PiperVoice voice;
+    private long handle;
+    private volatile boolean stopFlag;
+    private volatile int gen; // כל הקראה מקבלת מספר; הקראה ישנה נעצרת כשמתחילה חדשה
+    private volatile AudioTrack track;
+    private short[] lastPcm;
+
+    @Override
+    protected void onCreate(Bundle b) {
+        super.onCreate(b);
+        buildUi();
+        if (Build.VERSION.SDK_INT >= 23 &&
+                checkSelfPermission(Manifest.permission.READ_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{Manifest.permission.READ_EXTERNAL_STORAGE,
+                    Manifest.permission.WRITE_EXTERNAL_STORAGE}, 1);
+        }
+        scanModels();
+        log("תיקיית מודלים: " + modelDir().getAbsolutePath());
+        log(deviceInfo());
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int code, String[] perms, int[] res) {
+        scanModels();
+    }
+
+    @Override
+    protected void onDestroy() {
+        stopFlag = true;
+        worker.execute(new Runnable() {
+            @Override public void run() { freeModel(); }
+        });
+        worker.shutdown();
+        super.onDestroy();
+    }
+
+    // ---------- UI ----------
+
+    private void buildUi() {
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        int p = dp(8);
+        root.setPadding(p, p, p, p);
+
+        TextView title = new TextView(this);
+        title.setText("הקריין 4.4 - ניסיון מנוע");
+        title.setTextSize(18);
+        title.setGravity(Gravity.CENTER);
+        root.addView(title);
+
+        modelBtn = button(root, "", new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                if (!models.isEmpty()) modelIdx = (modelIdx + 1) % models.size();
+                updateLabels();
+            }
+        });
+        threadsBtn = button(root, "", new View.OnClickListener() {
+            @Override public void onClick(View v) { threadsIdx = (threadsIdx + 1) % THREADS.length; updateLabels(); }
+        });
+        speedBtn = button(root, "", new View.OnClickListener() {
+            @Override public void onClick(View v) { speedIdx = (speedIdx + 1) % SPEEDS.length; updateLabels(); }
+        });
+        button(root, "טען מודל", new View.OnClickListener() {
+            @Override public void onClick(View v) { loadModel(); }
+        });
+
+        input = new EditText(this);
+        input.setText(SAMPLE);
+        input.setMinLines(3);
+        input.setGravity(Gravity.TOP | Gravity.LEFT);
+        root.addView(input, new LinearLayout.LayoutParams(-1, -2));
+
+        button(root, "טען טקסט מ-test.txt", new View.OnClickListener() {
+            @Override public void onClick(View v) { loadTestText(); }
+        });
+        button(root, "הקרא", new View.OnClickListener() {
+            @Override public void onClick(View v) { speak(input.getText().toString()); }
+        });
+        button(root, "עצור", new View.OnClickListener() {
+            @Override public void onClick(View v) { stopPlayback(); }
+        });
+        button(root, "שמור WAV אחרון", new View.OnClickListener() {
+            @Override public void onClick(View v) { saveWav(); }
+        });
+        button(root, "רענן רשימת מודלים", new View.OnClickListener() {
+            @Override public void onClick(View v) { scanModels(); }
+        });
+
+        logView = new TextView(this);
+        logView.setTextSize(13);
+        logView.setPadding(0, p, 0, 0);
+        root.addView(logView);
+
+        scroll = new ScrollView(this);
+        scroll.addView(root);
+        setContentView(scroll);
+        updateLabels();
+    }
+
+    private Button button(LinearLayout parent, String text, View.OnClickListener l) {
+        Button btn = new Button(this);
+        btn.setText(text);
+        btn.setOnClickListener(l);
+        btn.setFocusable(true);
+        parent.addView(btn, new LinearLayout.LayoutParams(-1, -2));
+        return btn;
+    }
+
+    private void updateLabels() {
+        String m = models.isEmpty() ? "לא נמצאו קבצי onnx" : models.get(modelIdx).getName()
+                + " (" + (models.get(modelIdx).length() / (1024 * 1024)) + "MB)";
+        modelBtn.setText("מודל: " + m);
+        threadsBtn.setText("תהליכונים: " + THREADS[threadsIdx]);
+        speedBtn.setText("קצב (length_scale): " + SPEEDS[speedIdx]);
+    }
+
+    private void log(final String s) {
+        runOnUiThread(new Runnable() {
+            @Override public void run() {
+                logView.append(s + "\n");
+                scroll.post(new Runnable() {
+                    @Override public void run() { scroll.fullScroll(View.FOCUS_DOWN); }
+                });
+            }
+        });
+    }
+
+    private int dp(int v) {
+        return (int) (v * getResources().getDisplayMetrics().density + 0.5f);
+    }
+
+    // ---------- models ----------
+
+    private File modelDir() {
+        return new File(Environment.getExternalStorageDirectory(), "Hakarian");
+    }
+
+    private void scanModels() {
+        models.clear();
+        File[] dirs = {modelDir(), getExternalFilesDir(null)};
+        for (File d : dirs) {
+            if (d == null) continue;
+            File[] files = d.listFiles();
+            if (files == null) continue;
+            for (File f : files) {
+                if (f.isFile() && f.getName().toLowerCase(Locale.ROOT).endsWith(".onnx")) models.add(f);
+            }
+        }
+        if (modelIdx >= models.size()) modelIdx = 0;
+        updateLabels();
+        log("נמצאו " + models.size() + " קבצי onnx");
+    }
+
+    /** מחפש את קובץ ההגדרות של המודל: x.onnx.json, x.json, x.config.json, config.json */
+    private static File findConfig(File model) {
+        String base = model.getName().substring(0, model.getName().length() - 5);
+        File dir = model.getParentFile();
+        String[] names = {model.getName() + ".json", base + ".json", base + ".config.json", "config.json"};
+        for (String n : names) {
+            File f = new File(dir, n);
+            if (f.isFile()) return f;
+        }
+        return null;
+    }
+
+    private void loadModel() {
+        if (models.isEmpty()) { log("אין מודל. העתק קבצי onnx+json ל-" + modelDir()); return; }
+        final File model = models.get(modelIdx);
+        final int threads = THREADS[threadsIdx];
+        if (model.length() > 150L * 1024 * 1024) {
+            log("אזהרה: הקובץ גדול מ-150MB - כנראה זה לא מודל קול (אולי מודל הניקוד). ייתכן שלא ייטען.");
+        }
+        worker.execute(new Runnable() {
+            @Override public void run() {
+                try {
+                    File cfg = findConfig(model);
+                    if (cfg == null) { log("לא נמצא קובץ json ליד " + model.getName()); return; }
+                    PiperVoice v = PiperVoice.fromConfig(cfg);
+                    freeModel();
+                    log("טוען " + model.getName() + " עם " + threads + " תהליכונים...");
+                    long t0 = System.currentTimeMillis();
+                    long h = Native.load(model.getAbsolutePath(), threads);
+                    long dt = System.currentTimeMillis() - t0;
+                    if (h == 0) { log("שגיאה בטעינה: " + Native.lastError()); return; }
+                    voice = v;
+                    handle = h;
+                    log("נטען ב-" + dt + "ms. כניסות: " + Native.inputs(h)
+                            + ". קצב דגימה " + v.sampleRate + ", פונמות " + v.idMap.size()
+                            + (v.skippedKeys > 0 ? " (דולגו " + v.skippedKeys + ")" : ""));
+                    log(memInfo());
+                } catch (Throwable t) {
+                    log("שגיאה: " + t);
+                }
+            }
+        });
+    }
+
+    private void freeModel() {
+        if (handle != 0) {
+            Native.free(handle);
+            handle = 0;
+            voice = null;
+        }
+    }
+
+    private void loadTestText() {
+        File f = new File(modelDir(), "test.txt");
+        try {
+            input.setText(PiperVoice.readUtf8(f).trim());
+            log("נטען " + f);
+        } catch (IOException e) {
+            log("לא ניתן לקרוא " + f + ": " + e.getMessage());
+        }
+    }
+
+    // ---------- speaking ----------
+
+    private static List<String> splitSentences(String text) {
+        List<String> out = new ArrayList<>();
+        StringBuilder cur = new StringBuilder();
+        for (int i = 0; i < text.length(); i++) {
+            char c = text.charAt(i);
+            if (c == '\n') {
+                flush(out, cur);
+                continue;
+            }
+            cur.append(c);
+            if (c == '.' || c == '!' || c == '?') flush(out, cur);
+        }
+        flush(out, cur);
+        return out;
+    }
+
+    private static void flush(List<String> out, StringBuilder cur) {
+        String s = cur.toString().trim();
+        if (s.length() > 0) out.add(s);
+        cur.setLength(0);
+    }
+
+    private void speak(final String text) {
+        stopPlayback();
+        final int myGen = ++gen;
+        stopFlag = false;
+        final float speed = SPEEDS[speedIdx];
+        worker.execute(new Runnable() {
+            @Override public void run() {
+                if (handle == 0 || voice == null) { log("יש לטעון מודל קודם"); return; }
+                final PiperVoice v = voice;
+                final LinkedBlockingQueue<short[]> queue = new LinkedBlockingQueue<>();
+                Thread player = new Thread(new Runnable() {
+                    @Override public void run() { play(queue, v.sampleRate, myGen); }
+                }, "player");
+                player.start();
+
+                List<short[]> all = new ArrayList<>();
+                long synthMs = 0;
+                double audioSec = 0;
+                long firstAudioMs = -1;
+                long start = System.currentTimeMillis();
+                try {
+                    for (String s : splitSentences(text)) {
+                        if (stopped(myGen)) break;
+                        int[] unknown = {0};
+                        long[] ids = v.toIds(s, unknown);
+                        long t0 = System.currentTimeMillis();
+                        float[] audio = Native.synth(handle, ids, v.noiseScale, v.lengthScale * speed, v.noiseW, 0);
+                        long dt = System.currentTimeMillis() - t0;
+                        if (audio == null) { log("שגיאה בהקראה: " + Native.lastError()); break; }
+                        if (firstAudioMs < 0) firstAudioMs = System.currentTimeMillis() - start;
+                        double sec = audio.length / (double) v.sampleRate;
+                        synthMs += dt;
+                        audioSec += sec;
+                        log(String.format(Locale.ROOT, "משפט: %d פונמות, %dms, שמע %.1fs, RTF %.2f%s",
+                                ids.length, dt, sec, dt / 1000.0 / Math.max(sec, 0.01),
+                                unknown[0] > 0 ? ", תווים לא מוכרים: " + unknown[0] : ""));
+                        short[] pcm = toPcm(audio);
+                        all.add(pcm);
+                        queue.put(pcm);
+                    }
+                } catch (Throwable t) {
+                    log("שגיאה: " + t);
+                } finally {
+                    try { queue.put(END); } catch (InterruptedException ignored) { }
+                }
+                lastPcm = concat(all);
+                if (audioSec > 0) {
+                    log(String.format(Locale.ROOT,
+                            "סה\"כ: עיבוד %.1fs לשמע של %.1fs (RTF %.2f). שמע ראשון אחרי %dms. RTF מתחת ל-1 = מהיר מזמן אמת.",
+                            synthMs / 1000.0, audioSec, synthMs / 1000.0 / audioSec, firstAudioMs));
+                    log(memInfo());
+                }
+            }
+        });
+    }
+
+    /** כמו ב-Piper: נרמול לפי השיא והמרה ל-16 ביט. */
+    private static short[] toPcm(float[] audio) {
+        float max = 0.01f;
+        for (float f : audio) max = Math.max(max, Math.abs(f));
+        float scale = 32767f / max;
+        short[] out = new short[audio.length];
+        for (int i = 0; i < audio.length; i++) {
+            float x = audio[i] * scale;
+            out[i] = (short) Math.max(-32768, Math.min(32767, x));
+        }
+        return out;
+    }
+
+    private static short[] concat(List<short[]> parts) {
+        int n = 0;
+        for (short[] p : parts) n += p.length;
+        short[] out = new short[n];
+        int o = 0;
+        for (short[] p : parts) { System.arraycopy(p, 0, out, o, p.length); o += p.length; }
+        return out;
+    }
+
+    private boolean stopped(int myGen) {
+        return stopFlag || gen != myGen;
+    }
+
+    private void play(LinkedBlockingQueue<short[]> queue, int sampleRate, int myGen) {
+        int min = AudioTrack.getMinBufferSize(sampleRate, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT);
+        AudioTrack t = new AudioTrack(AudioManager.STREAM_MUSIC, sampleRate, AudioFormat.CHANNEL_OUT_MONO,
+                AudioFormat.ENCODING_PCM_16BIT, Math.max(min, sampleRate), AudioTrack.MODE_STREAM);
+        track = t;
+        try {
+            t.play();
+            while (!stopped(myGen)) {
+                short[] pcm = queue.take();
+                if (pcm == END) break;
+                for (int off = 0; off < pcm.length && !stopped(myGen); ) {
+                    int n = t.write(pcm, off, Math.min(4096, pcm.length - off));
+                    if (n <= 0) break;
+                    off += n;
+                }
+            }
+            if (!stopped(myGen)) {
+                // לתת לסוף השמע להתנגן לפני השחרור
+                Thread.sleep(Math.max(min, sampleRate) * 1000L / sampleRate);
+            }
+        } catch (Throwable ignored) {
+        } finally {
+            try { t.stop(); } catch (Throwable ignored) { }
+            t.release();
+            if (track == t) track = null;
+        }
+    }
+
+    private void stopPlayback() {
+        stopFlag = true;
+        AudioTrack t = track;
+        if (t != null) {
+            try { t.pause(); t.flush(); } catch (Throwable ignored) { }
+        }
+    }
+
+    private void saveWav() {
+        final short[] pcm = lastPcm;
+        final PiperVoice v = voice;
+        if (pcm == null || pcm.length == 0 || v == null) { log("אין שמע לשמירה"); return; }
+        File dir = modelDir();
+        if (!dir.isDirectory() && !dir.mkdirs()) dir = getExternalFilesDir(null);
+        File f = new File(dir, "last.wav");
+        try {
+            writeWav(f, pcm, v.sampleRate);
+            log("נשמר: " + f);
+        } catch (IOException e) {
+            log("שגיאה בשמירה: " + e.getMessage());
+        }
+    }
+
+    private static void writeWav(File f, short[] pcm, int sr) throws IOException {
+        int dataLen = pcm.length * 2;
+        byte[] h = new byte[44];
+        putStr(h, 0, "RIFF"); putInt(h, 4, 36 + dataLen); putStr(h, 8, "WAVE");
+        putStr(h, 12, "fmt "); putInt(h, 16, 16); putShort(h, 20, 1); putShort(h, 22, 1);
+        putInt(h, 24, sr); putInt(h, 28, sr * 2); putShort(h, 32, 2); putShort(h, 34, 16);
+        putStr(h, 36, "data"); putInt(h, 40, dataLen);
+        byte[] data = new byte[dataLen];
+        for (int i = 0; i < pcm.length; i++) {
+            data[2 * i] = (byte) pcm[i];
+            data[2 * i + 1] = (byte) (pcm[i] >> 8);
+        }
+        FileOutputStream out = new FileOutputStream(f);
+        try { out.write(h); out.write(data); } finally { out.close(); }
+    }
+
+    private static void putStr(byte[] b, int o, String s) { for (int i = 0; i < 4; i++) b[o + i] = (byte) s.charAt(i); }
+    private static void putInt(byte[] b, int o, int v) { for (int i = 0; i < 4; i++) b[o + i] = (byte) (v >> (8 * i)); }
+    private static void putShort(byte[] b, int o, int v) { b[o] = (byte) v; b[o + 1] = (byte) (v >> 8); }
+
+    // ---------- diagnostics ----------
+
+    private String memInfo() {
+        Debug.MemoryInfo mi = new Debug.MemoryInfo();
+        Debug.getMemoryInfo(mi);
+        ActivityManager am = (ActivityManager) getSystemService(Context.ACTIVITY_SERVICE);
+        ActivityManager.MemoryInfo sys = new ActivityManager.MemoryInfo();
+        am.getMemoryInfo(sys);
+        return "זיכרון: האפליקציה " + (mi.getTotalPss() / 1024) + "MB, פנוי במכשיר "
+                + (sys.availMem / (1024 * 1024)) + "MB מתוך " + (sys.totalMem / (1024 * 1024)) + "MB";
+    }
+
+    private String deviceInfo() {
+        return "מכשיר: " + Build.MANUFACTURER + " " + Build.MODEL + ", אנדרואיד " + Build.VERSION.RELEASE
+                + " (API " + Build.VERSION.SDK_INT + "), ליבות: " + Runtime.getRuntime().availableProcessors()
+                + ", ABI: " + Build.CPU_ABI;
+    }
+}

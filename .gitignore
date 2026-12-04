@@ -1,0 +1,8 @@
+.gradle/
+build/
+.cxx/
+local.properties
+*.iml
+.idea/
+# נבנה ב-CI, לא נשמר במאגר
+app/src/main/cpp/ort/
