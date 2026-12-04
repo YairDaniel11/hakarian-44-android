@@ -55,7 +55,7 @@ bool ReadNames(OrtSession* s, bool inputs, std::vector<std::string>& out) {
         if (!Ok(inputs ? Api()->SessionGetInputName(s, i, alloc, &name)
                        : Api()->SessionGetOutputName(s, i, alloc, &name))) return false;
         out.emplace_back(name);
-        Api()->AllocatorFree(alloc, name);
+        Ok(Api()->AllocatorFree(alloc, name));
     }
     return true;
 }
@@ -74,12 +74,15 @@ Java_il_hakarian_lite_Native_load(JNIEnv* env, jclass, jstring jpath, jint threa
 
     OrtSessionOptions* so = nullptr;
     if (!Ok(Api()->CreateSessionOptions(&so))) return 0;
-    Api()->SetIntraOpNumThreads(so, threads > 0 ? threads : 1);
-    Api()->SetInterOpNumThreads(so, 1);
-    Api()->SetGraphOptimizationLevel(so, ORT_ENABLE_ALL);
     // חיסכון בזיכרון למכשירים עם 512MB: בלי arena ובלי תבנית זיכרון קבועה
-    Api()->DisableCpuMemArena(so);
-    Api()->DisableMemPattern(so);
+    if (!Ok(Api()->SetIntraOpNumThreads(so, threads > 0 ? threads : 1)) ||
+        !Ok(Api()->SetInterOpNumThreads(so, 1)) ||
+        !Ok(Api()->SetSessionGraphOptimizationLevel(so, ORT_ENABLE_ALL)) ||
+        !Ok(Api()->DisableCpuMemArena(so)) ||
+        !Ok(Api()->DisableMemPattern(so))) {
+        Api()->ReleaseSessionOptions(so);
+        return 0;
+    }
 
     OrtSession* session = nullptr;
     bool ok = Ok(Api()->CreateSession(g_env, path.c_str(), so, &session));
