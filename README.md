@@ -19,7 +19,7 @@
 
 ## בנייה
 הבנייה נעשית ב-GitHub Actions בלבד (`.github/workflows/build.yml`):
-ONNX Runtime 1.16.3 נבנה מקוד מקור עם NDK r25c ל-API 19 (החבילות המוכנות דורשות API 21+),
+ONNX Runtime 1.16.0 נבנה מקוד מקור עם NDK r25c ל-API 19 (החבילות המוכנות דורשות API 21+),
 נשמר במטמון, ואז נבנה ה-APK. ה-APK מתפרסם ב-Releases.
 
 ## רישיון הקולות

@@ -9,7 +9,7 @@
 
 ## בנייה
 - רק ב-GitHub Actions. לא לבנות מקומית ולא להוריד SDK/NDK.
-- ORT v1.16.3 נבנה מקוד מקור ל-API 19 עם NDK r25c (25.2.9519653), במטמון לפי מפתח בקובץ ה-workflow. שינוי דגלי ORT -> להעלות את הסיומת `-v1` במפתח.
+- ORT v1.16.0 (מה-fork של intel, כי microsoft/onnxruntime לא זמין) נבנה מקוד מקור ל-API 19 עם NDK r25c (25.2.9519653), במטמון לפי מפתח בקובץ ה-workflow. שינוי דגלי ORT -> להעלות את הסיומת `-v1` במפתח.
 - `ndkVersion` ב-app/build.gradle חייב להתאים ל-NDK שבנה את ORT. STL: c++_static בשניהם.
 
 ## מלכודות

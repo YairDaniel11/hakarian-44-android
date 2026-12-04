@@ -13,7 +13,9 @@ permissions:
 env:
   # גרסת ONNX Runtime שנבנית מקוד מקור לאנדרואיד 4.4 (API 19).
   # החבילות המוכנות של ORT דורשות API 21 ומעלה, לכן בונים בעצמנו.
-  ORT_VERSION: v1.16.3
+  # המאגר microsoft/onnxruntime לא זמין יותר ב-GitHub; משתמשים בעותק (fork) של intel עם אותו קוד.
+  ORT_REPO: https://github.com/intel/onnxruntime.git
+  ORT_VERSION: v1.16.0
   NDK_VERSION: 25.2.9519653   # NDK r25c - האחרון שתומך ב-API 19
   ANDROID_ABI: armeabi-v7a
   ANDROID_API: 19
@@ -47,8 +49,8 @@ jobs:
         if: steps.ort-cache.outputs.cache-hit != 'true'
         run: |
           python3 -m pip install --quiet "cmake>=3.26,<3.30" ninja
-          git clone --depth 1 --branch "$ORT_VERSION" --recursive --shallow-submodules \
-            https://github.com/microsoft/onnxruntime.git ort-src
+          # בלי submodules: התלויות יורדות דרך cmake/deps.txt (FetchContent)
+          git clone --depth 1 --branch "$ORT_VERSION" "$ORT_REPO" ort-src
           cd ort-src
           python3 tools/ci_build/build.py \
             --build_dir ../ort-build \
