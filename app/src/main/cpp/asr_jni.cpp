@@ -59,6 +59,7 @@ double MelScale(double f) { return 1127.0 * std::log(1.0 + f / 700.0); }
 struct Fbank {
     std::vector<float> povey;            // kWin
     std::vector<float> bank;             // kMel * (kFft/2)
+    std::vector<int> binLo, binHi;       // לכל פילטר: [lo, hi) - התדרים שמשקלם אינו אפס
     std::vector<float> cosT, sinT;       // twiddles kFft/2
     std::vector<int> rev;                // bit reversal kFft
 
@@ -78,6 +79,17 @@ struct Fbank {
                     bank[static_cast<size_t>(b) * nb + i] =
                             static_cast<float>(m <= c ? (m - l) / (c - l) : (r - m) / (r - c));
             }
+        }
+        // לכל פילטר רק טווח קטן של תדרים אינו אפס - שומרים את הטווח כדי לא לעבור על כל 256 התדרים
+        binLo.assign(kMel, 0);
+        binHi.assign(kMel, 0);
+        for (int b = 0; b < kMel; ++b) {
+            const float* w = &bank[static_cast<size_t>(b) * nb];
+            int lo = 0, hi = nb;
+            while (lo < nb && w[lo] == 0.f) ++lo;
+            while (hi > lo && w[hi - 1] == 0.f) --hi;
+            binLo[b] = lo;
+            binHi[b] = hi;
         }
         cosT.resize(nb); sinT.resize(nb);
         for (int i = 0; i < nb; ++i) {
@@ -137,7 +149,7 @@ struct Fbank {
         for (int b = 0; b < kMel; ++b) {
             const float* w = &bank[static_cast<size_t>(b) * nb];
             double e = 0;
-            for (int k = 0; k < nb; ++k) e += w[k] * pw[k];
+            for (int k = binLo[b]; k < binHi[b]; ++k) e += w[k] * pw[k];
             out[b] = std::log(std::max(static_cast<float>(e), eps));
         }
     }

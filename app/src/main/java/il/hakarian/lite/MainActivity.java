@@ -685,7 +685,10 @@ public class MainActivity extends Activity {
 
     /** מתמלל את Hakarian/asr/test.wav (16kHz מונו) במהירות המרבית - למדידה חוזרת בלי מיקרופון. */
     private void transcribeFile() {
-        if (recording) return;
+        if (recording) {
+            log("ההכתבה עדיין מקליטה - קודם לחץ על \"הכתבה: עצור\"");
+            return;
+        }
         asrText.setText("");
         asrWorker.execute(new Runnable() {
             @Override public void run() {
