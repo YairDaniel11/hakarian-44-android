@@ -1,21 +1,33 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
 # הקריין 4.4
 
-אפליקציית ניסיון (Java + JNI, minSdk 19, armeabi-v7a בלבד) להרצת מודל קול Piper/ONNX בעברית על אנדרואיד 4.4. מכשיר יעד: Xiaomi Qin 1S+ (מקשים, 512MB RAM).
+אפליקציית ניסיון (Java + JNI, minSdk 19) להרצת מודל קול Piper/ONNX בעברית על אנדרואיד 4.4. מכשיר יעד: Xiaomi Qin 1S+ (מקשים, 2 ליבות, 512MB RAM). כל התקשורת עם המשתמש - בעברית בלבד.
 
-## מבנה
-- `app/src/main/cpp/hakarian_jni.cpp` - גשר ל-C API של ONNX Runtime (load/synth/free). כניסות Piper: input, input_lengths, scales, sid.
-- `app/src/main/java/il/hakarian/lite/` - `MainActivity` (מסך ניסיון, נגיש במקשים), `PiperVoice` (json + IPA למזהים), `Native`.
-- `app/src/main/cpp/ort/` - לא במאגר; ה-CI בונה ORT ומעתיק לכאן.
+## בנייה והרצה
+- רק ב-GitHub Actions (`.github/workflows/build.yml`). לא לבנות מקומית ולא להוריד SDK/NDK. אין בדיקות אוטומטיות.
+- כל push ל-main מפעיל בנייה ומפרסם Release בשם `build-<run_number>` (ה-CI מחליף את `versionCode` במספר הריצה). לעקוב אחרי הריצה לבד: `gh run list -L 1`, `gh run view <id> --log-failed`. הרשת (NetFree) מנתקת לפעמים - לנסות שוב.
+- ה-workflow: job `ort` (מטריצה armeabi-v7a/API 19 למכשיר, x86_64/API 21 לבדיקה ב"גשר" במחשב) -> job `app` שמוריד את ORT ל-`app/src/main/cpp/ort/` ובונה עם `gradle assembleDebug --continue` (Gradle 8.7, AGP 8.5.2, בלי wrapper ובלי AndroidX).
+- ORT v1.16.0 מה-fork של intel (microsoft/onnxruntime לא זמין), בלי submodules; Eigen משוכפל מ-GitLab ומועבר ב-`FETCHCONTENT_SOURCE_DIR_EIGEN` (הארכיון נכשל בבדיקת SHA1). נבנה ~20 דקות ונשמר במטמון. שינוי דגלי ORT -> להעלות את הסיומת `-v1` במפתח המטמון.
+- `ndkVersion` ב-app/build.gradle חייב להתאים ל-NDK שבנה את ORT (r25c, 25.2.9519653 - האחרון שתומך ב-API 19). STL: c++_static בשניהם.
+- לפני push של קוד C++: לבדוק כל קריאה מול `onnxruntime_c_api.h` של v1.16.0 (כשל קודם: `SetGraphOptimizationLevel` במקום `SetSessionGraphOptimizationLevel`).
+- בדיקה במחשב: "גשר" (`gesher-app.cmd install|launch|list`) תומך רק ב-x86_64/arm64; האחסון שלו ב-`%LOCALAPPDATA%\Gesher\data\media\0`.
 
-## בנייה
-- רק ב-GitHub Actions. לא לבנות מקומית ולא להוריד SDK/NDK.
-- ORT v1.16.0 (מה-fork של intel, כי microsoft/onnxruntime לא זמין) נבנה מקוד מקור ל-API 19 עם NDK r25c (25.2.9519653), במטמון לפי מפתח בקובץ ה-workflow. שינוי דגלי ORT -> להעלות את הסיומת `-v1` במפתח.
-- `ndkVersion` ב-app/build.gradle חייב להתאים ל-NDK שבנה את ORT. STL: c++_static בשניהם.
+## ארכיטקטורה
+- `hakarian_jni.cpp` - גשר ל-C API של ORT: `load(path, threads)` מחזיר מצביע כ-`jlong`, `synth(handle, ids, noise, length, noiseW, sid)` מחזיר `float[]`, `lastError`, `free`. הטנזורים נבנים לפי שם הכניסה: `input`, `input_lengths`, `scales`, `sid` (אופציונלי).
+- `PiperVoice` - קורא את קובץ ה-json (מסיר BOM): `sample_rate`, `inference`, `num_speakers`, `phoneme_id_map`. `toIds` מקודד IPA כמו Piper: `^ _ (id _)* $`.
+- `MainActivity` - מסך ניסיון שנבנה בקוד (בלי XML), RTL, נגיש במקשים. ההקראה: worker שמסנתז משפט-משפט -> תור -> `AudioTrack`. מונה `gen` מונע חפיפה בין הקראות.
+- תיקיית עבודה `workDir()`: `/sdcard/Hakarian` אם אפשר לכתוב אליה, אחרת `getExternalFilesDir`. שם: מודלים (`x.onnx` + config; `findConfig` מחפש גם `model.config.json` של Phonikud), `test.txt`, `log.txt`, `last.wav`. אם קיים קובץ `autotest` - האפליקציה מקריאה מיד בפתיחה.
+- לוגים: המשתמש מייצא את `log.txt` מכפתור השיתוף ושולח - עדיף על צילומי מסך.
+- `להעתקה לטלפון/` (לא במאגר) - מודלים מוכנים להעתקה למכשיר.
 
 ## מלכודות
 - מתחת ל-API 23 המקשר לא מוצא תלויות לבד: `Native` טוען `onnxruntime` לפני `hakarian`.
 - זיכרון: arena ו-mem pattern כבויים בכוונה (512MB).
-- מודל הניקוד של Phonikud (~300MB) לא מתאים למכשיר היעד; הניסיון בודק רק את מודל הקול.
+- מודל הניקוד של Phonikud (~300MB) לא מתאים למכשיר היעד; הניסיון בודק רק את מודל הקול (הקלט הוא IPA).
+- קולות Phonikud - לשימוש לא מסחרי בלבד.
 
 ## תוצאות מדידה ב-Qin 1S+ (2 ליבות, 4.4.4) - 2026-12-06
 - מקורי shaul.onnx (62MB): טעינה ~15s, RTF 2.1-2.5, זיכרון ~87MB. שמע ראשון אחרי ~1.2s.
