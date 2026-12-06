@@ -23,6 +23,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - הכתבה (`asr_jni.cpp` + `AsrTokens`): zipformer2 transducer זורם (ivrit-ai/zipformer2-66m-streaming-he, יצוא sherpa-onnx int8) מעל אותו ORT, בלי sherpa. fbank בסגנון kaldi על דגימות בטווח [-1,1], חלונות T=141 בהתקדמות 128 עם מצבי encoder (כניסה i ↔ יציאה i, אתחול באפסים לפי הצורה), פענוח חמדני. מימוש הייחוס ב-Python נבדק מול sherpa-onnx ו-kaldi-native-fbank. קבצים ב-`Hakarian/asr/`: `encoder/decoder/joiner.int8.onnx`, `tokens.txt` (נטפרי חוסם אותו - משחזרים מ-`bpe.model` עם sentencepiece), `test.wav` (16kHz מונו), `autotest` לתמלול אוטומטי בפתיחה. ההקלטה האחרונה נשמרת ל-`asr/last_rec.wav`.
 - לוגים: המשתמש מייצא את `log.txt` מכפתור השיתוף ושולח - עדיף על צילומי מסך.
 - `להעתקה לטלפון/` (לא במאגר) - מודלים מוכנים להעתקה למכשיר.
+- תיעוד: `README.md` (סטטוס, תוצאות, שימוש) ו-`docs/journey.md` (יומן ניסויים כרונולוגי). לעדכן אותם כשמתווספות מדידות.
 
 ## מלכודות
 - מתחת ל-API 23 המקשר לא מוצא תלויות לבד: `Native` טוען `onnxruntime` לפני `hakarian`.
@@ -38,9 +39,9 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - מסקנה: dynamic int8 לא כדאי ב-armv7. להקראה רציפה צריך מודל קטן יותר בארכיטקטורה (Piper low) - דורש אימון. בינתיים העוזר משתמש ב"אהרון" דרך TextToSpeech של המערכת.
 - באג ידוע: פתיחה מחדש של ה-Activity משאירה worker ישן רץ ברקע (מעוות מדידות).
 
-## הכתבה ב-Qin 1S+ (build-11) - 2026-12-07
+## הכתבה ב-Qin 1S+ (build-11, build-12) - 2026-12-07
 - zipformer2 int8 (72MB): טעינה ~35s, זיכרון האפליקציה 105MB אחרי טעינה, 133MB אחרי הקלטה של 135s.
 - RTF 0.88 - עומד בקצב (encoder ~0.97s לחלון של 1.28s; MatMulInteger ב-armv7 בסדר, בניגוד ל-ConvInteger של Piper). החלון הארוך 1.6s.
 - מסיום הדיבור עד טקסט סופי: ~1.7s. תמלול דיבור אמיתי מדויק.
-- מאפיינים (fbank) לוקחים ~11% מהזמן (14.7s מתוך 135s) - הלולאה עוברת על כל 256 התדרים לכל ערוץ mel; אפשר לקצר בהרבה עם טווחים לא-אפסיים לכל פילטר.
-- "תמלל קובץ" לא עושה כלום בזמן שההכתבה מקליטה (בלי הודעה בלוג).
+- מאפיינים (fbank) לקחו ~11% מהזמן (14.7s מתוך 135s). תוקן ב-build-12: כל פילטר mel עובר רק על הטווח הלא-אפסי שלו (`binLo`/`binHi`), 20480 -> 477 מכפלות לפריים, תוצאה זהה (נבדק במראה Python). נמדד ב-Qin (test.wav, 4.7s): RTF 0.68, מאפיינים 300ms (~48ms לשנייה במקום ~108), encoder עדיין ~0.96s לחלון - הוא צוואר הבקבוק היחיד.
+- "תמלל קובץ" בזמן הקלטה - מ-build-12 כותב הודעה בלוג במקום לא לעשות כלום.
