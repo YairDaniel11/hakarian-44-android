@@ -20,6 +20,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - `PiperVoice` - קורא את קובץ ה-json (מסיר BOM): `sample_rate`, `inference`, `num_speakers`, `phoneme_id_map`. `toIds` מקודד IPA כמו Piper: `^ _ (id _)* $`.
 - `MainActivity` - מסך ניסיון שנבנה בקוד (בלי XML), RTL, נגיש במקשים. ההקראה: worker שמסנתז משפט-משפט -> תור -> `AudioTrack`. מונה `gen` מונע חפיפה בין הקראות.
 - תיקיית עבודה `workDir()`: `/sdcard/Hakarian` אם אפשר לכתוב אליה, אחרת `getExternalFilesDir`. שם: מודלים (`x.onnx` + config; `findConfig` מחפש גם `model.config.json` של Phonikud), `test.txt`, `log.txt`, `last.wav`. אם קיים קובץ `autotest` - האפליקציה מקריאה מיד בפתיחה.
+- הכתבה (`asr_jni.cpp` + `AsrTokens`): zipformer2 transducer זורם (ivrit-ai/zipformer2-66m-streaming-he, יצוא sherpa-onnx int8) מעל אותו ORT, בלי sherpa. fbank בסגנון kaldi על דגימות בטווח [-1,1], חלונות T=141 בהתקדמות 128 עם מצבי encoder (כניסה i ↔ יציאה i, אתחול באפסים לפי הצורה), פענוח חמדני. מימוש הייחוס ב-Python נבדק מול sherpa-onnx ו-kaldi-native-fbank. קבצים ב-`Hakarian/asr/`: `encoder/decoder/joiner.int8.onnx`, `tokens.txt` (נטפרי חוסם אותו - משחזרים מ-`bpe.model` עם sentencepiece), `test.wav` (16kHz מונו), `autotest` לתמלול אוטומטי בפתיחה. ההקלטה האחרונה נשמרת ל-`asr/last_rec.wav`.
 - לוגים: המשתמש מייצא את `log.txt` מכפתור השיתוף ושולח - עדיף על צילומי מסך.
 - `להעתקה לטלפון/` (לא במאגר) - מודלים מוכנים להעתקה למכשיר.
 

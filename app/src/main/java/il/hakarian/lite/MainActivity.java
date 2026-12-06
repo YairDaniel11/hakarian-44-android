@@ -7,7 +7,9 @@ import android.content.Context;
 import android.content.pm.PackageManager;
 import android.media.AudioFormat;
 import android.media.AudioManager;
+import android.media.AudioRecord;
 import android.media.AudioTrack;
+import android.media.MediaRecorder;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Debug;
@@ -24,6 +26,7 @@ import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.ExecutorService;
@@ -58,14 +61,24 @@ public class MainActivity extends Activity {
     private volatile AudioTrack track;
     private short[] lastPcm;
 
+    // הכתבה: תהליכון נפרד מההקראה, כדי שאפשר יהיה למדוד כל אחד לבד
+    private final ExecutorService asrWorker = Executors.newSingleThreadExecutor();
+    private Button dictateBtn;
+    private TextView asrText;
+    private long asrHandle;          // נגיש רק מ-asrWorker
+    private AsrTokens asrTokens;     // נגיש רק מ-asrWorker
+    private volatile boolean recording;
+    private volatile long recordStopMs;
+
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
         buildUi();
         if (Build.VERSION.SDK_INT >= 23 &&
-                checkSelfPermission(Manifest.permission.READ_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
+                (checkSelfPermission(Manifest.permission.READ_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED ||
+                 checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED)) {
             requestPermissions(new String[]{Manifest.permission.READ_EXTERNAL_STORAGE,
-                    Manifest.permission.WRITE_EXTERNAL_STORAGE}, 1);
+                    Manifest.permission.WRITE_EXTERNAL_STORAGE, Manifest.permission.RECORD_AUDIO}, 1);
         }
         scanModels();
         log("תיקיית מודלים: " + modelDir().getAbsolutePath());
@@ -74,6 +87,11 @@ public class MainActivity extends Activity {
         if (new File(workDir(), "autotest").exists()) {
             log("מצב בדיקה אוטומטית");
             speak(input.getText().toString());
+        }
+        // בדיקה אוטומטית של ההכתבה: אם קיים Hakarian/asr/autotest - מתמלל את asr/test.wav
+        if (new File(asrDir(), "autotest").exists()) {
+            log("מצב בדיקה אוטומטית - הכתבה");
+            transcribeFile();
         }
     }
 
@@ -89,6 +107,13 @@ public class MainActivity extends Activity {
             @Override public void run() { freeModel(); }
         });
         worker.shutdown();
+        recording = false;
+        asrWorker.execute(new Runnable() {
+            @Override public void run() {
+                if (asrHandle != 0) { Native.asrFree(asrHandle); asrHandle = 0; }
+            }
+        });
+        asrWorker.shutdown();
         super.onDestroy();
     }
 
@@ -147,6 +172,23 @@ public class MainActivity extends Activity {
         button(root, "שמור WAV אחרון", new View.OnClickListener() {
             @Override public void onClick(View v) { saveWav(); }
         });
+        // ---------- הכתבה (זיהוי דיבור) ----------
+        TextView asrTitle = new TextView(this);
+        asrTitle.setText("הכתבה (מודל בתיקייה Hakarian/asr)");
+        asrTitle.setPadding(0, p, 0, 0);
+        root.addView(asrTitle);
+        dictateBtn = button(root, "הכתבה: התחל", new View.OnClickListener() {
+            @Override public void onClick(View v) { toggleDictation(); }
+        });
+        button(root, "תמלל קובץ asr/test.wav", new View.OnClickListener() {
+            @Override public void onClick(View v) { transcribeFile(); }
+        });
+        asrText = new TextView(this);
+        asrText.setTextSize(20);
+        asrText.setGravity(Gravity.RIGHT);
+        asrText.setMinLines(2);
+        root.addView(asrText, new LinearLayout.LayoutParams(-1, -2));
+
         button(root, "ייצוא לוגים (שיתוף)", new View.OnClickListener() {
             @Override public void onClick(View v) { exportLogs(); }
         });
@@ -524,6 +566,207 @@ public class MainActivity extends Activity {
     private static void putStr(byte[] b, int o, String s) { for (int i = 0; i < 4; i++) b[o + i] = (byte) s.charAt(i); }
     private static void putInt(byte[] b, int o, int v) { for (int i = 0; i < 4; i++) b[o + i] = (byte) (v >> (8 * i)); }
     private static void putShort(byte[] b, int o, int v) { b[o] = (byte) v; b[o + 1] = (byte) (v >> 8); }
+
+    // ---------- dictation ----------
+
+    private File asrDir() {
+        File d = new File(modelDir(), "asr");
+        if (d.isDirectory()) return d;
+        File ext = getExternalFilesDir(null);
+        return ext != null ? new File(ext, "asr") : d;
+    }
+
+    private void setDictateLabel(final String s) {
+        runOnUiThread(new Runnable() {
+            @Override public void run() { dictateBtn.setText(s); }
+        });
+    }
+
+    private void showAsr(final String s) {
+        runOnUiThread(new Runnable() {
+            @Override public void run() { asrText.setText(s); }
+        });
+    }
+
+    /** טוען את מודל הדיבור בפעם הראשונה, ומאפס את הזרם בפעמים הבאות (רץ ב-asrWorker). */
+    private boolean ensureAsr() {
+        if (asrHandle != 0) {
+            if (Native.asrReset(asrHandle)) return true;
+            log("שגיאה באיפוס: " + Native.asrError());
+            return false;
+        }
+        File dir = asrDir();
+        String[] need = {"encoder.int8.onnx", "decoder.int8.onnx", "joiner.int8.onnx", "tokens.txt"};
+        for (String n : need) {
+            if (!new File(dir, n).isFile()) { log("חסר " + n + " בתיקייה " + dir); return false; }
+        }
+        try {
+            asrTokens = AsrTokens.load(new File(dir, "tokens.txt"));
+        } catch (Throwable t) {
+            log("שגיאה בקריאת tokens.txt: " + t);
+            return false;
+        }
+        int threads = THREADS[threadsIdx];
+        log("טוען מודל דיבור עם " + threads + " תהליכונים...");
+        long t0 = System.currentTimeMillis();
+        long h = Native.asrLoad(dir.getAbsolutePath(), threads);
+        long dt = System.currentTimeMillis() - t0;
+        if (h == 0) { log("שגיאה בטעינת מודל הדיבור: " + Native.asrError()); return false; }
+        asrHandle = h;
+        log("מודל הדיבור נטען ב-" + dt + "ms (" + asrTokens.size() + " טוקנים)");
+        log(memInfo());
+        return true;
+    }
+
+    private void toggleDictation() {
+        if (recording) {
+            recordStopMs = System.currentTimeMillis();
+            recording = false;
+            dictateBtn.setText("הכתבה: מעבד...");
+            return;
+        }
+        recording = true;
+        dictateBtn.setText("הכתבה: טוען...");
+        asrText.setText("");
+        asrWorker.execute(new Runnable() {
+            @Override public void run() { dictate(); }
+        });
+    }
+
+    /** הקלטה מהמיקרופון ותמלול תוך כדי דיבור (רץ ב-asrWorker). */
+    private void dictate() {
+        if (!ensureAsr() || !recording) {
+            recording = false;
+            setDictateLabel("הכתבה: התחל");
+            return;
+        }
+        final LinkedBlockingQueue<short[]> q = new LinkedBlockingQueue<>();
+        int min = AudioRecord.getMinBufferSize(16000, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT);
+        AudioRecord rec = null;
+        try {
+            rec = new AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, 16000, AudioFormat.CHANNEL_IN_MONO,
+                    AudioFormat.ENCODING_PCM_16BIT, Math.max(min, 16000 * 2 * 2));
+        } catch (Throwable t) {
+            log("שגיאה בפתיחת המיקרופון: " + t);
+        }
+        if (rec == null || rec.getState() != AudioRecord.STATE_INITIALIZED) {
+            log("לא ניתן לפתוח את המיקרופון (אין הרשאה או שהוא תפוס)");
+            if (rec != null) rec.release();
+            recording = false;
+            setDictateLabel("הכתבה: התחל");
+            return;
+        }
+        final AudioRecord r = rec;
+        // המיקרופון בתהליכון נפרד, כדי שעיבוד איטי לא יגרום לאובדן שמע
+        Thread mic = new Thread(new Runnable() {
+            @Override public void run() {
+                try {
+                    r.startRecording();
+                    while (recording) {
+                        short[] buf = new short[1600]; // 0.1 שניה
+                        int n = r.read(buf, 0, buf.length);
+                        if (n < 0) { log("שגיאת קריאה מהמיקרופון: " + n); break; }
+                        if (n > 0) q.put(n == buf.length ? buf : Arrays.copyOf(buf, n));
+                    }
+                } catch (Throwable t) {
+                    log("שגיאת מיקרופון: " + t);
+                } finally {
+                    try { r.stop(); } catch (Throwable ignored) { }
+                    r.release();
+                    try { q.put(END); } catch (InterruptedException ignored) { }
+                }
+            }
+        }, "mic");
+        setDictateLabel("הכתבה: עצור (מקשיב...)");
+        log("מקשיב - דבר עכשיו");
+        mic.start();
+        processStream(q, true);
+    }
+
+    /** מתמלל את Hakarian/asr/test.wav (16kHz מונו) במהירות המרבית - למדידה חוזרת בלי מיקרופון. */
+    private void transcribeFile() {
+        if (recording) return;
+        asrText.setText("");
+        asrWorker.execute(new Runnable() {
+            @Override public void run() {
+                if (!ensureAsr()) return;
+                File f = new File(asrDir(), "test.wav");
+                short[] pcm;
+                int[] sr = {0};
+                try {
+                    pcm = AsrTokens.readWav16(f, sr);
+                } catch (IOException e) {
+                    log("לא ניתן לקרוא " + f + ": " + e.getMessage());
+                    return;
+                }
+                if (pcm == null || sr[0] != 16000) {
+                    log(f.getName() + " חייב להיות WAV מונו, 16 ביט, 16kHz");
+                    return;
+                }
+                LinkedBlockingQueue<short[]> q = new LinkedBlockingQueue<>();
+                for (int i = 0; i < pcm.length; i += 1600) {
+                    q.add(Arrays.copyOfRange(pcm, i, Math.min(pcm.length, i + 1600)));
+                }
+                q.add(END);
+                log(String.format(Locale.ROOT, "מתמלל %s (%.1fs)", f.getName(), pcm.length / 16000.0));
+                processStream(q, false);
+            }
+        });
+    }
+
+    /** מזין את השמע למודל, מציג טקסט חלקי ומדווח זמנים (רץ ב-asrWorker). */
+    private void processStream(LinkedBlockingQueue<short[]> q, boolean live) {
+        List<short[]> all = new ArrayList<>();
+        int shown = -1;
+        long start = System.currentTimeMillis();
+        try {
+            while (true) {
+                short[] pcm = q.take();
+                boolean fin = pcm == END;
+                if (!fin) all.add(pcm);
+                if (!Native.asrAccept(asrHandle, fin ? null : pcm, fin ? 0 : pcm.length, fin)) {
+                    log("שגיאה בזיהוי: " + Native.asrError());
+                    break;
+                }
+                int[] toks = Native.asrTokens(asrHandle);
+                if (toks.length != shown) {
+                    shown = toks.length;
+                    showAsr(asrTokens.text(toks));
+                }
+                if (fin) break;
+            }
+        } catch (Throwable t) {
+            log("שגיאה: " + t);
+        }
+        // אם יצאנו בשגיאה בזמן הקלטה - לעצור את המיקרופון
+        recording = false;
+        long end = System.currentTimeMillis();
+        short[] pcm = concat(all);
+        String text = asrTokens.text(Native.asrTokens(asrHandle));
+        long[] st = Native.asrStats(asrHandle);
+        double audioSec = pcm.length / 16000.0;
+        long compute = st[1] + st[2] + st[4];
+        showAsr(text);
+        log("זוהה: \"" + text + "\"");
+        log(String.format(Locale.ROOT,
+                "הכתבה: שמע %.1fs, %d חלונות, encoder %dms, פענוח %dms, מאפיינים %dms, החלון הארוך %dms, RTF %.2f (כולל 1.5s ריפוד; מתחת ל-1 = עומד בקצב)",
+                audioSec, st[0], st[1], st[2], st[4], st[3], compute / 1000.0 / Math.max(audioSec + 1.5, 0.01)));
+        if (live) log("מסיום הדיבור (לחיצה על עצור) עד טקסט סופי: " + (end - recordStopMs) + "ms");
+        else log("זמן כולל: " + (end - start) + "ms");
+        log(memInfo());
+        if (live && pcm.length > 0) {
+            File dir = asrDir();
+            if (dir.isDirectory() || dir.mkdirs()) {
+                try {
+                    writeWav(new File(dir, "last_rec.wav"), pcm, 16000);
+                    log("ההקלטה נשמרה: asr/last_rec.wav");
+                } catch (IOException e) {
+                    log("שגיאה בשמירת ההקלטה: " + e.getMessage());
+                }
+            }
+        }
+        setDictateLabel("הכתבה: התחל");
+    }
 
     // ---------- diagnostics ----------
 
