@@ -4,7 +4,9 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 # הקריין 4.4
 
-אפליקציית ניסיון (Java + JNI, minSdk 19) להרצת מודל קול Piper/ONNX בעברית על אנדרואיד 4.4. מכשיר יעד: Xiaomi Qin 1S+ (מקשים, 2 ליבות, 512MB RAM). כל התקשורת עם המשתמש - בעברית בלבד.
+אפליקציית מעבדה (Java + JNI, minSdk 19) לעברית קולית אופליין על אנדרואיד 4.4: הקראה במודל Piper/ONNX והכתבה ב-zipformer2, שתיהן מעל ONNX Runtime שנבנה מקוד מקור. מכשיר יעד: Xiaomi Qin 1S+ (מקשים, 2 ליבות, 512MB RAM). כל התקשורת עם המשתמש - בעברית בלבד.
+
+מה שהוכח כאן עובר לאפליקציה "עוזר אישי" (תיקייה שכנה `../עוזר אישי`): קוד ההכתבה (`asr_jni.cpp`) מועתק לשם כמעט כמו שהוא - תיקון באחד מחייב בדיקה גם בשני.
 
 ## בנייה והרצה
 - רק ב-GitHub Actions (`.github/workflows/build.yml`). לא לבנות מקומית ולא להוריד SDK/NDK. אין בדיקות אוטומטיות.
