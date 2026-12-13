@@ -7,7 +7,7 @@
 (`docs/TRAINING.md` והקוד), אבל המתכון כולו לא רץ מקצה לקצה.
 
 המחברת `colab_train.ipynb` מריצה את שלבים 1–3 ב-Colab. היא מושכת את הקוד מ-GitHub, אז היא תעבוד
-רק אחרי שהשינויים האלה יעלו למאגר.
+מהענף `narrator-fast` (משנים את `BRANCH` ל-`main` אחרי מיזוג). פותחים אותה ב-Colab: File > Open notebook > GitHub, המאגר `YairDaniel11/hakarian-44-android`, הענף `narrator-fast`.
 
 ## שלב 0: למדוד לפני שמאמנים (חשוב)
 
