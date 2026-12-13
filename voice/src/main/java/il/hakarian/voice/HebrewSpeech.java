@@ -19,7 +19,7 @@ public final class HebrewSpeech {
     /** אסימון הפסקה קצרה בתוך משפט. */
     public static final String PAUSE = ",";
 
-    private static final Pattern NIQQUD = Pattern.compile("[֑-ֽֿ-ׇ]");
+    private static final Pattern NIQQUD = Pattern.compile("[\u0591-\u05BD\u05BF-\u05C7]");
     private static final Pattern TIME = Pattern.compile("^([והבלמש]{0,3})-?(\\d{1,2}):(\\d{2})$");
     private static final Pattern NUMBER = Pattern.compile("^([והבלמש]{0,3})-?(\\d{1,6})$");
     private static final Pattern DECIMAL = Pattern.compile("^([והבלמש]{0,3})-?(\\d{1,6})\\.(\\d{1,3})$");
@@ -45,7 +45,7 @@ public final class HebrewSpeech {
 
     /** מסיר ניקוד וטעמים (משאיר מקף עברי כרווח). */
     public static String stripNiqqud(String s) {
-        return NIQQUD.matcher(s.replace('־', ' ')).replaceAll("");
+        return NIQQUD.matcher(s.replace('\u05BE', ' ')).replaceAll("");
     }
 
     /** מחבר את האסימונים למחרוזת אחת (מפתח למטמון). */
@@ -61,7 +61,7 @@ public final class HebrewSpeech {
     /** המשפט כרשימת מילים מדוברות והפסקות. */
     public static List<String> words(String sentence) {
         String s = stripNiqqud(sentence)
-                .replace('״', '"').replace('׳', '\'')
+                .replace('\u05F4', '"').replace('\u05F3', '\'')
                 .replace('“', '"').replace('”', '"').replace('’', '\'')
                 .replace('–', ' ').replace('—', ' ');
         String[] raw = s.trim().split("\\s+");
