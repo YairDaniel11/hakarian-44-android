@@ -180,6 +180,72 @@ Java_il_hakarian_lite_Native_synth(JNIEnv* env, jclass, jlong h, jlongArray jids
     return result;
 }
 
+// ניקוד (Nakdimon): כניסה אחת float [1,n] של מזהי תווים; יציאות N/D/S בצורה [1,n,k].
+// מחזיר argmax של כל ראש, ברצף: n ערכים של N, אחריהם n של D, ואחריהם n של S.
+JNIEXPORT jintArray JNICALL
+Java_il_hakarian_lite_Native_nakdimon(JNIEnv* env, jclass, jlong h, jfloatArray jids) {
+    g_error.clear();
+    Voice* v = FromHandle(h);
+    if (v == nullptr || v->inputNames.empty()) { g_error = "no model"; return nullptr; }
+    if (v->outputNames.size() < 3) { g_error = "nakdimon model needs 3 outputs"; return nullptr; }
+
+    const jsize n = env->GetArrayLength(jids);
+    if (n <= 0) return env->NewIntArray(0);
+    std::vector<float> ids(static_cast<size_t>(n));
+    env->GetFloatArrayRegion(jids, 0, n, ids.data());
+
+    // סדר הראשים לפי שם (N, D, S), ואם אין שמות כאלה - לפי הסדר במודל
+    const char* wanted[3] = {"N", "D", "S"};
+    std::vector<const char*> outNames;
+    for (const char* w : wanted) {
+        for (const auto& name : v->outputNames) if (name == w) { outNames.push_back(name.c_str()); break; }
+    }
+    if (outNames.size() != 3) {
+        outNames.clear();
+        for (size_t i = 0; i < 3; ++i) outNames.push_back(v->outputNames[i].c_str());
+    }
+
+    OrtMemoryInfo* mem = nullptr;
+    if (!Ok(Api()->CreateCpuMemoryInfo(OrtArenaAllocator, OrtMemTypeDefault, &mem))) return nullptr;
+    OrtValue* in = nullptr;
+    int64_t shape[2] = {1, n};
+    const char* inName = v->inputNames[0].c_str();
+    OrtValue* outs[3] = {nullptr, nullptr, nullptr};
+    jintArray result = nullptr;
+    if (Ok(Api()->CreateTensorWithDataAsOrtValue(mem, ids.data(), ids.size() * sizeof(float), shape, 2,
+                                                 ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT, &in)) &&
+        Ok(Api()->Run(v->session, nullptr, &inName, &in, 1, outNames.data(), 3, outs))) {
+        std::vector<jint> best(static_cast<size_t>(n) * 3, 0);
+        bool ok = true;
+        for (int head = 0; head < 3 && ok; ++head) {
+            float* data = nullptr;
+            OrtTensorTypeAndShapeInfo* info = nullptr;
+            size_t count = 0;
+            ok = Ok(Api()->GetTensorMutableData(outs[head], reinterpret_cast<void**>(&data))) &&
+                 Ok(Api()->GetTensorTypeAndShape(outs[head], &info)) &&
+                 Ok(Api()->GetTensorShapeElementCount(info, &count));
+            if (info) Api()->ReleaseTensorTypeAndShapeInfo(info);
+            if (!ok) break;
+            const size_t k = count / static_cast<size_t>(n);
+            if (k == 0 || k * static_cast<size_t>(n) != count) { g_error = "unexpected output shape"; ok = false; break; }
+            for (jsize i = 0; i < n; ++i) {
+                const float* row = data + static_cast<size_t>(i) * k;
+                size_t arg = 0;
+                for (size_t j = 1; j < k; ++j) if (row[j] > row[arg]) arg = j;
+                best[static_cast<size_t>(head) * n + i] = static_cast<jint>(arg);
+            }
+        }
+        if (ok) {
+            result = env->NewIntArray(static_cast<jsize>(best.size()));
+            if (result) env->SetIntArrayRegion(result, 0, static_cast<jsize>(best.size()), best.data());
+        }
+    }
+    for (OrtValue* o : outs) if (o) Api()->ReleaseValue(o);
+    if (in) Api()->ReleaseValue(in);
+    Api()->ReleaseMemoryInfo(mem);
+    return result;
+}
+
 JNIEXPORT jstring JNICALL
 Java_il_hakarian_lite_Native_lastError(JNIEnv* env, jclass) {
     return env->NewStringUTF(g_error.c_str());

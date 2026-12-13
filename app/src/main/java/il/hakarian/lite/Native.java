@@ -19,6 +19,9 @@ final class Native {
     /** מחזיר דגימות שמע (float), או null בשגיאה. */
     static native float[] synth(long handle, long[] ids, float noise, float length, float noiseW, int sid);
 
+    /** ניקוד: מזהי תווים (NakdimonText.encode) -> argmax של N, D, S ברצף (3n ערכים), או null בשגיאה. */
+    static native int[] nakdimon(long handle, float[] ids);
+
     static native String lastError();
 
     static native void free(long handle);
