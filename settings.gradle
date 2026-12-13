@@ -1,2 +1,4 @@
 rootProject.name = "hakarian-44"
 include ':app'
+// קריין מהיר: בנק משפטים, מטמון, הכנה בלילה (ספרייה שגם ozer-ishi יכולה להשתמש בה)
+include ':voice'

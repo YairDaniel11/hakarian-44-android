@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- ההכנה בלילה: wake lock חלקי בזמן הסינתזה (אנדרואיד 4.4) -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+
+    <application>
+        <service
+            android:name="il.hakarian.voice.PrecacheService"
+            android:exported="false" />
+        <service
+            android:name="il.hakarian.voice.PrecacheJob"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
+    </application>
+</manifest>

@@ -57,3 +57,7 @@ android {
         }
     }
 }
+
+dependencies {
+    implementation project(':voice')
+}
