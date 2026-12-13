@@ -181,6 +181,10 @@ public final class HebrewSpeech {
                 String g = gematriaDay(t);
                 if (g != null) t = g;
             }
+            if (i > 0 && ws.get(i - 1).matches("^[בלו]?אדר$")) {
+                if (t.equals("א'")) t = "אלף";
+                else if (t.equals("ב'")) t = "בית";
+            }
             if (PAUSE.equals(t)) {
                 if (sb.length() > 0 && sb.charAt(sb.length() - 1) != ',') sb.append(',');
                 continue;

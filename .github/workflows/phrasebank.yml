@@ -1,0 +1,65 @@
+# בונה את בנק המשפטים (bank.bin) עם הקול he_IL-saspeech-medium של Piper ומעלה אותו כ-artifact.
+# מפעילים ידנית: Actions > phrasebank > Run workflow. לא נבנה בכל push (לוקח כמה דקות).
+name: phrasebank
+
+on:
+  workflow_dispatch:
+    inputs:
+      voice:
+        description: "Piper voice"
+        default: "he_IL-saspeech-medium"
+      length_scale:
+        description: "קצב (מתחת ל-1 = מהיר יותר)"
+        default: "1.0"
+
+permissions:
+  contents: read
+
+jobs:
+  bank:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Phrase list (same Java code the app uses for keys)
+        run: |
+          mkdir -p build/bankphrases
+          V=voice/src/main/java/il/hakarian/voice
+          javac -encoding UTF-8 --release 8 -d build/bankphrases \
+            $V/BankPhrases.java $V/HebrewSpeech.java $V/HebrewNumbers.java
+          java -cp build/bankphrases il.hakarian.voice.BankPhrases tools/phrasebank/app_phrases.txt > build/phrases.tsv
+          wc -l build/phrases.tsv
+
+      - name: Install Piper
+        run: |
+          pip install "piper-tts==1.9.1" numpy
+          python3 -m piper_tts.download_voices "${{ inputs.voice }}" --download-dir build/voices
+
+      - name: Build bank.bin
+        run: |
+          python3 tools/phrasebank/build_bank.py build/phrases.tsv build/bank.bin \
+            --model "build/voices/${{ inputs.voice }}.onnx" \
+            --overrides tools/phrasebank/word_niqqud.tsv \
+            --length-scale "${{ inputs.length_scale }}" \
+            --wav-dir build/wav
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bank
+          path: |
+            build/bank.bin
+            build/phrases.tsv
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bank-wav
+          path: build/wav
