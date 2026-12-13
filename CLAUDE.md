@@ -9,9 +9,9 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 מה שהוכח כאן עובר לאפליקציה "עוזר אישי" (תיקייה שכנה `../עוזר אישי`): קוד ההכתבה (`asr_jni.cpp`) מועתק לשם כמעט כמו שהוא - תיקון באחד מחייב בדיקה גם בשני.
 
 ## בנייה והרצה
-- רק ב-GitHub Actions (`.github/workflows/build.yml`). לא לבנות מקומית ולא להוריד SDK/NDK. אין בדיקות אוטומטיות.
+- רק ב-GitHub Actions (`.github/workflows/build.yml`). לא לבנות מקומית ולא להוריד SDK/NDK. בדיקות יחידה (JUnit, בלי מכשיר) יש רק לספריית `voice`: `gradle :voice:testDebugUnitTest` (רצות ב-CI לפני ה-APK).
 - כל push ל-main מפעיל בנייה ומפרסם Release בשם `build-<run_number>` (ה-CI מחליף את `versionCode` במספר הריצה). לעקוב אחרי הריצה לבד: `gh run list -L 1`, `gh run view <id> --log-failed`. הרשת (NetFree) מנתקת לפעמים - לנסות שוב.
-- ה-workflow: job `ort` (מטריצה armeabi-v7a/API 19 למכשיר, x86_64/API 21 לבדיקה ב"גשר" במחשב) -> job `app` שמוריד את ORT ל-`app/src/main/cpp/ort/` ובונה עם `gradle assembleDebug --continue` (Gradle 8.7, AGP 8.5.2, בלי wrapper ובלי AndroidX).
+- ה-workflow: job `ort` (מטריצה armeabi-v7a/API 19 למכשיר, arm64-v8a/API 21, x86_64/API 21 לבדיקה ב"גשר" במחשב; ל-64 ביט `max-page-size=16384` ובדיקת יישור 16KB ב-APK) -> job `app` שמוריד את ORT ל-`app/src/main/cpp/ort/` ובונה עם `gradle assembleDebug --continue` (Gradle 8.7, AGP 8.5.2, בלי wrapper ובלי AndroidX).
 - ORT v1.16.0 מה-fork של intel (microsoft/onnxruntime לא זמין), בלי submodules; Eigen משוכפל מ-GitLab ומועבר ב-`FETCHCONTENT_SOURCE_DIR_EIGEN` (הארכיון נכשל בבדיקת SHA1). נבנה ~20 דקות ונשמר במטמון. שינוי דגלי ORT -> להעלות את הסיומת `-v1` במפתח המטמון.
 - `ndkVersion` ב-app/build.gradle חייב להתאים ל-NDK שבנה את ORT (r25c, 25.2.9519653 - האחרון שתומך ב-API 19). STL: c++_static בשניהם.
 - לפני push של קוד C++: לבדוק כל קריאה מול `onnxruntime_c_api.h` של v1.16.0 (כשל קודם: `SetGraphOptimizationLevel` במקום `SetSessionGraphOptimizationLevel`).
@@ -26,6 +26,13 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - לוגים: המשתמש מייצא את `log.txt` מכפתור השיתוף ושולח - עדיף על צילומי מסך.
 - `להעתקה לטלפון/` (לא במאגר) - מודלים מוכנים להעתקה למכשיר.
 - תיעוד: `README.md` (סטטוס, תוצאות, שימוש) ו-`docs/journey.md` (יומן ניסויים כרונולוגי). לעדכן אותם כשמתווספות מדידות.
+
+## קריין מהיר (ענף narrator-fast)
+- מודול `voice` (ספריית Android, minSdk 19, Java בלבד): `PhraseBank` (bank.bin, IMA ADPCM), `SpeechCache`, `Narrator` (בנק -> מטמון -> סינתזה במקטעים -> Fallback), `PrecacheScheduler` (JobScheduler ב-21+, AlarmManager ב-19), `HebrewSpeech`/`HebrewNumbers` (טקסט למילים ולמפתחות הבנק), `HebrewG2P` (ניקוד -> פונמות, נכתב מאפס - לא להעתיק מ-hebrew_ipa.py של piper1-gpl, GPL), `NakdimonText` (טבלאות Nakdimon, MIT).
+- באפליקציה: `PiperSynth`, `NakdimonOrt` (JNI `nakdimon()`), `VoiceHolder` (מופע יחיד, קבצים ב-`Hakarian/voice/`), `HakarianTtsService` + `CheckVoiceData` + `GetSampleText` (מנוע TTS של המערכת), `HakarianApp` רושם את ההכנה הלילית.
+- שינוי ב-`HebrewG2P` משנה את ההגייה: להעלות את `PiperSynth.G2P_VERSION` (מפתח המטמון) ולבנות מחדש בנק לקול text.
+- `BankPhrases`/`HebrewSpeech` קובעים את מפתחות הבנק: שינוי בהם מחייב בניית bank.bin מחדש (workflow `phrasebank`).
+- אימון: `training/` (Colab, piper1-gpl 1.9.1, `--data.phoneme_type text`). שילוב בעוזר: `docs/integration-ozer-ishi.md`.
 
 ## מלכודות
 - מתחת ל-API 23 המקשר לא מוצא תלויות לבד: `Native` טוען `onnxruntime` לפני `hakarian`.
