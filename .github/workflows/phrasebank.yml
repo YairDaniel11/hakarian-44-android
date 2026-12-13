@@ -1,8 +1,17 @@
 # בונה את בנק המשפטים (bank.bin) עם הקול he_IL-saspeech-medium של Piper ומעלה אותו כ-artifact.
-# מפעילים ידנית: Actions > phrasebank > Run workflow. לא נבנה בכל push (לוקח כמה דקות).
+# מפעילים ידנית: Actions > phrasebank > Run workflow (אחרי שהקובץ נמצא ב-main),
+# ונבנה גם לבד בכל push שמשנה את רשימת המשפטים או את הקוד שקובע אותה.
 name: phrasebank
 
 on:
+  push:
+    paths:
+      - .github/workflows/phrasebank.yml
+      - tools/phrasebank/**
+      - voice/src/main/java/il/hakarian/voice/BankPhrases.java
+      - voice/src/main/java/il/hakarian/voice/HebrewSpeech.java
+      - voice/src/main/java/il/hakarian/voice/HebrewNumbers.java
+      - voice/src/main/java/il/hakarian/voice/HebrewG2P.java
   workflow_dispatch:
     inputs:
       voice:
@@ -41,15 +50,15 @@ jobs:
 
       - name: Install Piper
         env:
-          VOICE: ${{ inputs.voice }}
+          VOICE: ${{ inputs.voice || 'he_IL-saspeech-medium' }}
         run: |
           pip install "piper-tts==1.9.1" numpy
           python3 -m piper_tts.download_voices "$VOICE" --download-dir build/voices
 
       - name: Build bank.bin
         env:
-          VOICE: ${{ inputs.voice }}
-          LENGTH_SCALE: ${{ inputs.length_scale }}
+          VOICE: ${{ inputs.voice || 'he_IL-saspeech-medium' }}
+          LENGTH_SCALE: ${{ inputs.length_scale || '1.0' }}
         run: |
           python3 tools/phrasebank/build_bank.py build/phrases.tsv build/bank.bin \
             --model "build/voices/$VOICE.onnx" \
