@@ -35,22 +35,41 @@ jobs:
           mkdir -p build/bankphrases
           V=voice/src/main/java/il/hakarian/voice
           javac -encoding UTF-8 --release 8 -d build/bankphrases \
-            $V/BankPhrases.java $V/HebrewSpeech.java $V/HebrewNumbers.java
+            $V/BankPhrases.java $V/HebrewSpeech.java $V/HebrewNumbers.java $V/HebrewG2P.java
           java -cp build/bankphrases il.hakarian.voice.BankPhrases tools/phrasebank/app_phrases.txt > build/phrases.tsv
           wc -l build/phrases.tsv
 
       - name: Install Piper
+        env:
+          VOICE: ${{ inputs.voice }}
         run: |
           pip install "piper-tts==1.9.1" numpy
-          python3 -m piper_tts.download_voices "${{ inputs.voice }}" --download-dir build/voices
+          python3 -m piper_tts.download_voices "$VOICE" --download-dir build/voices
 
       - name: Build bank.bin
+        env:
+          VOICE: ${{ inputs.voice }}
+          LENGTH_SCALE: ${{ inputs.length_scale }}
         run: |
           python3 tools/phrasebank/build_bank.py build/phrases.tsv build/bank.bin \
-            --model "build/voices/${{ inputs.voice }}.onnx" \
+            --model "build/voices/$VOICE.onnx" \
             --overrides tools/phrasebank/word_niqqud.tsv \
-            --length-scale "${{ inputs.length_scale }}" \
+            --length-scale "$LENGTH_SCALE" \
+            --g2p-classes build/bankphrases \
             --wav-dir build/wav
+
+      # מודל הניקוד למכשיר (Hakarian/voice/nakdimon.onnx). מגיע בתוך חבילת piper-tts, רישיון MIT.
+      - name: Device files
+        run: |
+          mkdir -p build/device
+          cp build/bank.bin build/device/
+          python3 - <<'PY'
+          import shutil, piper_tts, pathlib
+          d = pathlib.Path(piper_tts.__file__).parent / "hebrew"
+          for f in ("nakdimon.onnx", "LICENSE", "SOURCE"):
+              shutil.copy(d / f, "build/device/" + ("nakdimon-" + f if f != "nakdimon.onnx" else f))
+          PY
+          ls -l build/device
 
       - uses: actions/upload-artifact@v4
         with:
@@ -58,6 +77,11 @@ jobs:
           path: |
             build/bank.bin
             build/phrases.tsv
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: device-files
+          path: build/device
 
       - uses: actions/upload-artifact@v4
         with:

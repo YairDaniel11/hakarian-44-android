@@ -11,6 +11,10 @@ Runs on a PC or in GitHub Actions (CPU is enough; ~1,000 short clips).
 Then copy bank.bin to the device (see README.md in this folder).
 
 --fake builds a bank of tones without Piper, to test the format and the app.
+
+For our own voice (trained with --data.phoneme_type text, see training/), add
+--g2p-classes <dir with compiled il.hakarian.voice classes>: phrases are diacritized
+with Nakdimon and turned into phonemes by the app's own HebrewG2P.
 """
 import argparse
 import re
@@ -84,7 +88,7 @@ def fade(a: np.ndarray, rate: int, ms: int = 4) -> np.ndarray:
 
 
 class PiperSource:
-    def __init__(self, model: str, overrides: Dict[str, str], length_scale: float):
+    def __init__(self, model: str, overrides: Dict[str, str], length_scale: float, g2p_classes: str = ""):
         from piper_tts import PiperVoice, SynthesisConfig  # noqa: imported here so --fake needs no piper
 
         self.voice = PiperVoice.load(model)
@@ -92,28 +96,59 @@ class PiperSource:
         # normalize_audio off: one global gain for all clips, so loudness matches between joined clips
         self.cfg = SynthesisConfig(length_scale=length_scale, normalize_audio=False)
         self.overrides = overrides
+        self.g2p_classes = g2p_classes
+        # A voice trained with --data.phoneme_type text (our own voice, see training/) takes
+        # phonemes, not text: we diacritize here and phonemize with the app's HebrewG2P (Java),
+        # so the bank says words exactly the way the device will.
+        self.text_voice = str(self.voice.config.phoneme_type.value) == "text"
+        self.phonemes: Dict[str, str] = {}
         self.diacritizer = None
-        if overrides:
+        if overrides or self.text_voice:
             from piper_tts.hebrew import NakdimonDiacritizer
 
             self.diacritizer = NakdimonDiacritizer()
 
     def prepare(self, text: str) -> str:
         words = text.split()
-        if not self.overrides or not any(NIQQUD.sub("", w).strip(",") in self.overrides for w in words):
+        if self.text_voice:
+            dotted = self.diacritizer(text).split()
+            if len(dotted) != len(words):
+                return " ".join(dotted)
+        elif not self.overrides or not any(NIQQUD.sub("", w).strip(",") in self.overrides for w in words):
             return text
-        # Piper skips Nakdimon when any niqqud is present, so dot everything first, then override words
-        dotted = self.diacritizer(text).split()
-        if len(dotted) != len(words):
-            return text
+        else:
+            # Piper skips Nakdimon when any niqqud is present, so dot everything first, then override words
+            dotted = self.diacritizer(text).split()
+            if len(dotted) != len(words):
+                return text
         for i, w in enumerate(words):
             core = NIQQUD.sub("", w).strip(",")
             if core in self.overrides:
                 dotted[i] = self.overrides[core] + ("," if w.endswith(",") else "")
         return " ".join(dotted)
 
+    def phonemize_all(self, texts: List[str]) -> None:
+        """Text voice only: diacritize every phrase, then run HebrewG2P once over all of them."""
+        if not self.text_voice:
+            return
+        import subprocess
+
+        if not self.g2p_classes:
+            raise SystemExit("this voice takes phonemes: pass --g2p-classes (compiled il.hakarian.voice classes)")
+        lines = [f"{i}|{self.prepare(t)}" for i, t in enumerate(texts)]
+        res = subprocess.run(
+            ["java", "-cp", self.g2p_classes, "il.hakarian.voice.HebrewG2P"],
+            input="\n".join(lines) + "\n", capture_output=True, text=True, encoding="utf-8", check=True,
+        )
+        for line in res.stdout.splitlines():
+            i, _, ph = line.partition("|")
+            self.phonemes[texts[int(i)]] = ph
+
     def synth(self, text: str) -> np.ndarray:
-        parts = [c.audio_float_array for c in self.voice.synthesize(self.prepare(text), self.cfg)]
+        inp = self.phonemes.get(text, "") if self.text_voice else self.prepare(text)
+        if not inp.strip():
+            return np.zeros(0, dtype=np.float32)
+        parts = [c.audio_float_array for c in self.voice.synthesize(inp, self.cfg)]
         return np.concatenate(parts) if parts else np.zeros(0, dtype=np.float32)
 
 
@@ -138,6 +173,7 @@ def main() -> int:
     ap.add_argument("--rate", type=int, default=0, help="resample to this rate (0 = keep the voice's rate)")
     ap.add_argument("--wav-dir", help="also write every clip as .wav here, to listen")
     ap.add_argument("--fake", action="store_true", help="tones instead of Piper (format test)")
+    ap.add_argument("--g2p-classes", default="", help="classpath with il.hakarian.voice.HebrewG2P (needed for a text-phoneme voice)")
     args = ap.parse_args()
 
     phrases = read_phrases(args.phrases)
@@ -147,7 +183,8 @@ def main() -> int:
     else:
         if not args.model:
             ap.error("--model is required (or --fake)")
-        src = PiperSource(args.model, read_overrides(args.overrides), args.length_scale)
+        src = PiperSource(args.model, read_overrides(args.overrides), args.length_scale, args.g2p_classes)
+        src.phonemize_all(list(phrases.values()))
         voice_id = args.voice_id or args.model.rsplit("/", 1)[-1].replace(".onnx", "")
 
     raw: Dict[str, np.ndarray] = {}

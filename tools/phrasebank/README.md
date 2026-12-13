@@ -32,7 +32,7 @@ python3 tools/phrasebank/build_bank.py build/phrases.tsv build/bank.bin --model 
 
 ## למכשיר
 
-מעתיקים את `bank.bin` ל-`/sdcard/Hakarian/bank.bin` (או לנתיב שהאפליקציה מעבירה ל-`PhraseBank.open`).
+מעתיקים את `bank.bin` ל-`/sdcard/Hakarian/voice/bank.bin` (שם `VoiceHolder` של האפליקציה מחפש אותו). ה-artifact `device-files` כולל גם את `nakdimon.onnx` לאותה תיקייה.
 גודל משוער: כ-950 קטעים, כמה מגה-בייט.
 
 ## רישוי
