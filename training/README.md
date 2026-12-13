@@ -6,8 +6,8 @@
 את האימון עצמו לא הרצתי (אין כאן GPU). כל הדגלים והנתיבים כאן נבדקו מול piper1-gpl גרסה 1.9.1
 (`docs/TRAINING.md` והקוד), אבל המתכון כולו לא רץ מקצה לקצה.
 
-המחברת `colab_train.ipynb` מריצה את שלבים 1–3 ב-Colab. היא מושכת את הקוד מ-GitHub, אז היא תעבוד
-מהענף `narrator-fast` (משנים את `BRANCH` ל-`main` אחרי מיזוג). פותחים אותה ב-Colab: File > Open notebook > GitHub, המאגר `YairDaniel11/hakarian-44-android`, הענף `narrator-fast`.
+המחברת `colab_train.ipynb` מריצה את שלבים 1–3 ב-Colab. היא מושכת את הקוד מ-GitHub,
+כרגע מהענף `narrator-fast` (משנים את `BRANCH` ל-`main` אחרי מיזוג). פותחים אותה ב-Colab: File > Open notebook > GitHub, המאגר `YairDaniel11/hakarian-44-android`, הענף `narrator-fast`.
 
 ## שלב 0: למדוד לפני שמאמנים (חשוב)
 
