@@ -20,7 +20,9 @@ env:
 jobs:
   # בניית ORT לכל ארכיטקטורה במקביל:
   #  armeabi-v7a / API 19 - המכשיר (Qin 1S+)
+  #  arm64-v8a / API 21   - מכשירים חדשים (64 ביט), עם יישור 16KB שגוגל פליי דורש
   #  x86_64 / API 21      - בדיקה במחשב ב"גשר" (ארכיטקטורות 64 ביט מתחילות ב-API 21)
+  # page: ספריות 64 ביט נבנות עם עמודי 16KB (אנדרואיד 15 ומעלה). 32 ביט נשאר כמו שהוא, כדי לא לסכן את 4.4.
   ort:
     runs-on: ubuntu-22.04
     strategy:
@@ -28,8 +30,12 @@ jobs:
         include:
           - abi: armeabi-v7a
             api: 19
+          - abi: arm64-v8a
+            api: 21
+            page: 16384
           - abi: x86_64
             api: 21
+            page: 16384
     steps:
       - name: Install NDK
         run: |
@@ -42,13 +48,14 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: ort-out
-          key: ort-${{ env.ORT_VERSION }}-${{ matrix.abi }}-api${{ matrix.api }}-ndk${{ env.NDK_VERSION }}-v1
+          key: ort-${{ env.ORT_VERSION }}-${{ matrix.abi }}-api${{ matrix.api }}-ndk${{ env.NDK_VERSION }}-v1${{ matrix.page && format('-p{0}', matrix.page) || '' }}
 
       - name: Build ONNX Runtime
         if: steps.ort-cache.outputs.cache-hit != 'true'
         env:
           ABI: ${{ matrix.abi }}
           API: ${{ matrix.api }}
+          PAGE: ${{ matrix.page }}
         run: |
           python3 -m pip install --quiet "cmake>=3.26,<3.30" ninja
           # בלי submodules: התלויות יורדות דרך cmake/deps.txt (FetchContent)
@@ -56,6 +63,9 @@ jobs:
           # הארכיון של Eigen ב-GitLab השתנה ולא עובר בדיקת SHA1 שב-deps.txt, לכן מורידים ישירות
           git clone --depth 1 --branch 3.4 https://gitlab.com/libeigen/eigen.git eigen-src
           EIGEN_DIR="$PWD/eigen-src"
+          EXTRA="FETCHCONTENT_SOURCE_DIR_EIGEN=$EIGEN_DIR"
+          LINK_DEFINE=()
+          if [ -n "$PAGE" ]; then LINK_DEFINE=("CMAKE_SHARED_LINKER_FLAGS=-Wl,-z,max-page-size=$PAGE"); fi
           cd ort-src
           python3 tools/ci_build/build.py \
             --build_dir ../ort-build \
@@ -71,7 +81,7 @@ jobs:
             --parallel \
             --compile_no_warning_as_error \
             --cmake_generator Ninja \
-            --cmake_extra_defines "FETCHCONTENT_SOURCE_DIR_EIGEN=$EIGEN_DIR"
+            --cmake_extra_defines "$EXTRA" "${LINK_DEFINE[@]}"
           cd ..
           mkdir -p "ort-out/lib/$ABI" ort-out/include
           cp ort-build/MinSizeRel/libonnxruntime.so "ort-out/lib/$ABI/"
@@ -91,6 +101,7 @@ jobs:
         run: |
           ls -la "ort-out/lib/${{ matrix.abi }}"
           "$NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf" -d "ort-out/lib/${{ matrix.abi }}/libonnxruntime.so" | grep -E "NEEDED|SONAME" || true
+          "$NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf" -lW "ort-out/lib/${{ matrix.abi }}/libonnxruntime.so" | grep LOAD
 
       - name: Upload ORT
         uses: actions/upload-artifact@v4
@@ -134,8 +145,28 @@ jobs:
         run: |
           sed -i "s/versionCode [0-9]*/versionCode ${{ github.run_number }}/" app/build.gradle
 
+      # בדיקות היחידה של ספריית הקול (בנק, מטמון, קריין, ניקוד, הגייה) - בלי מכשיר
+      - name: Voice library unit tests
+        run: gradle :voice:testDebugUnitTest --no-daemon
+
       - name: Build debug APK
         run: gradle assembleDebug --no-daemon --continue
+
+      # ספריות 64 ביט חייבות יישור 16KB (אנדרואיד 15+ ודרישת גוגל פליי). נכשל אם לא.
+      - name: Check 16 KB alignment
+        run: |
+          READELF="$ANDROID_HOME/ndk/${NDK_VERSION}/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
+          APK=$(ls app/build/outputs/apk/debug/*.apk | head -1)
+          rm -rf apk-libs && mkdir apk-libs && unzip -q "$APK" 'lib/*' -d apk-libs
+          bad=0
+          for so in apk-libs/lib/arm64-v8a/*.so apk-libs/lib/x86_64/*.so; do
+            [ -f "$so" ] || { echo "missing: $so"; bad=1; continue; }
+            for a in $("$READELF" -lW "$so" | awk '$1=="LOAD"{print $NF}'); do
+              if [ $((a)) -lt 16384 ]; then echo "NOT 16KB: $so (align $a)"; bad=1; fi
+            done
+            echo "ok: $so"
+          done
+          exit $bad
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
@@ -151,5 +182,5 @@ jobs:
           TAG="build-${{ github.run_number }}"
           gh release create "$TAG" app/build/outputs/apk/debug/*.apk \
             --title "Build ${{ github.run_number }}" \
-            --notes "גרסת ניסיון של מנוע הקול. מינימום אנדרואיד 4.4. כולל armeabi-v7a (מכשיר) ו-x86_64 (בדיקה ב'גשר')." \
+            --notes "גרסת ניסיון של מנוע הקול. מינימום אנדרואיד 4.4. כולל armeabi-v7a (מכשיר), arm64-v8a (מכשירים חדשים, יישור 16KB) ו-x86_64 (בדיקה ב'גשר')." \
             --latest

@@ -14,8 +14,8 @@ android {
         versionName "0.1"
 
         ndk {
-            // armeabi-v7a למכשיר; x86_64 לבדיקה במחשב ("גשר")
-            abiFilters 'armeabi-v7a', 'x86_64'
+            // armeabi-v7a למכשיר; arm64-v8a למכשירים חדשים; x86_64 לבדיקה במחשב ("גשר")
+            abiFilters 'armeabi-v7a', 'arm64-v8a', 'x86_64'
         }
         externalNativeBuild {
             cmake {
