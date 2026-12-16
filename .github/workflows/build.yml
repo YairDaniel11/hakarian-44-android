@@ -26,6 +26,7 @@ jobs:
   ort:
     runs-on: ubuntu-22.04
     strategy:
+      fail-fast: false
       matrix:
         include:
           - abi: armeabi-v7a
@@ -33,6 +34,9 @@ jobs:
           - abi: arm64-v8a
             api: 21
             page: 16384
+            # clang של NDK r25c קורס (segfault ב-loop vectorizer) על linearclassifier.cc ב-arm64.
+            # האופרטורים של ai.onnx.ml לא בשימוש ב-Piper ובנקדימון, אז מוותרים עליהם כאן.
+            noml: true
           - abi: x86_64
             api: 21
             page: 16384
@@ -48,7 +52,7 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: ort-out
-          key: ort-${{ env.ORT_VERSION }}-${{ matrix.abi }}-api${{ matrix.api }}-ndk${{ env.NDK_VERSION }}-v1${{ matrix.page && format('-p{0}', matrix.page) || '' }}
+          key: ort-${{ env.ORT_VERSION }}-${{ matrix.abi }}-api${{ matrix.api }}-ndk${{ env.NDK_VERSION }}-v1${{ matrix.page && format('-p{0}', matrix.page) || '' }}${{ matrix.noml && '-noml' || '' }}
 
       - name: Build ONNX Runtime
         if: steps.ort-cache.outputs.cache-hit != 'true'
@@ -56,6 +60,7 @@ jobs:
           ABI: ${{ matrix.abi }}
           API: ${{ matrix.api }}
           PAGE: ${{ matrix.page }}
+          NOML: ${{ matrix.noml }}
         run: |
           python3 -m pip install --quiet "cmake>=3.26,<3.30" ninja
           # בלי submodules: התלויות יורדות דרך cmake/deps.txt (FetchContent)
@@ -66,6 +71,8 @@ jobs:
           EXTRA="FETCHCONTENT_SOURCE_DIR_EIGEN=$EIGEN_DIR"
           LINK_DEFINE=()
           if [ -n "$PAGE" ]; then LINK_DEFINE=("CMAKE_SHARED_LINKER_FLAGS=-Wl,-z,max-page-size=$PAGE"); fi
+          ML_FLAG=()
+          if [ "$NOML" = "true" ]; then ML_FLAG=(--disable_ml_ops); fi
           cd ort-src
           python3 tools/ci_build/build.py \
             --build_dir ../ort-build \
@@ -81,6 +88,7 @@ jobs:
             --parallel \
             --compile_no_warning_as_error \
             --cmake_generator Ninja \
+            "${ML_FLAG[@]}" \
             --cmake_extra_defines "$EXTRA" "${LINK_DEFINE[@]}"
           cd ..
           mkdir -p "ort-out/lib/$ABI" ort-out/include
