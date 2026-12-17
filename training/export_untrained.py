@@ -3,7 +3,7 @@
 
 Speed depends on the network's shape, not on its weights, so a random model of the same
 shape runs as fast as a trained one. Copy the .onnx (and the .onnx.json written next to it)
-to the device and time it with the app ("טען מודל" and then "הקרא"): it speaks noise, which is expected.
+to /sdcard/Hakarian and time it with the app (pick it with "מודל", then "הקרא"): it speaks noise, which is expected.
 Compare against he_IL-saspeech-medium timed the same way, then train only the size that is
 fast enough.
 

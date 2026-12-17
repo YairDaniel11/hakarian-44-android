@@ -1,0 +1,55 @@
+# בונה מודלי Piper לא מאומנים בשלושה גדלים, רק כדי למדוד מהירות על המכשיר (שלב 0 ב-training/README.md).
+# המהירות תלויה בגודל הרשת ולא במשקלים, אז מודל לא מאומן רץ באותה מהירות כמו מאומן. הוא משמיע רעש.
+name: speedtest
+
+on:
+  push:
+    paths:
+      - .github/workflows/speedtest.yml
+      - training/export_untrained.py
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  export:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install Piper training code (CPU)
+        run: |
+          python3 -m pip install --quiet torch --index-url https://download.pytorch.org/whl/cpu
+          python3 -m pip install --quiet "piper-tts[train]==1.9.1"
+
+      - name: Export untrained models
+        run: |
+          mkdir -p out
+          python3 training/export_untrained.py out/speed-medium.onnx
+          python3 training/export_untrained.py out/speed-x_low.onnx --hidden 96 --inter 96 --filter 384
+          python3 training/export_untrained.py out/speed-x_low_dec128.onnx --hidden 96 --inter 96 --filter 384 --upsample-initial 128
+          ls -la out
+          cat > out/README.txt <<'TXT'
+          בדיקת מהירות - מודלים לא מאומנים (משמיעים רעש, זה צפוי)
+
+          1. מעתיקים את כל הקבצים (onnx ו-onnx.json) לתיקייה Hakarian בזיכרון הטלפון.
+          2. פותחים את האפליקציה, בוחרים מודל בכפתור "מודל" ולוחצים "הקרא".
+          3. בלוג מופיעה שורה "סה"כ: ... (RTF X)". רושמים את ה-RTF של כל מודל.
+             RTF מתחת ל-1 = מהיר מזמן אמת. ככל שהמספר קטן יותר, הקול מהיר יותר.
+
+          speed-medium       - הגודל של הקול הקיים (לשם השוואה)
+          speed-x_low        - הקול הקטן שהאימון ייצור
+          speed-x_low_dec128 - קטן עוד יותר (מפענח צר), צריך יותר אימון
+          TXT
+          sed -i 's/^          //' out/README.txt
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: speed-test
+          path: out
+          retention-days: 30

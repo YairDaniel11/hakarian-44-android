@@ -22,7 +22,7 @@ python3 export_untrained.py x_low.onnx --hidden 96 --inter 96 --filter 384
 python3 export_untrained.py x_low_dec128.onnx --hidden 96 --inter 96 --filter 384 --upsample-initial 128
 ```
 
-מעתיקים כל זוג (`.onnx` ו-`.onnx.json`) ל-`/sdcard/Hakarian/models` ומודדים באפליקציה ("טען מודל", "הקרא").
+מעתיקים כל זוג (`.onnx` ו-`.onnx.json`) לתיקייה `/sdcard/Hakarian` ומודדים באפליקציה (בוחרים בכפתור "מודל" ולוחצים "הקרא"). אפשר גם להוריד אותם מוכנים: Actions > speedtest > speed-test.
 הוא ישמיע רעש - זה צפוי. משווים את היחס "זמן סינתזה / אורך השמע" בלוג, לא את הזמן עצמו.
 - אם x_low כמעט לא מהיר יותר מ-medium, כדאי לבדוק את `x_low_dec128` (מפענח צר יותר). הוא לא יכול להתחיל
   מהמפענח של נקודת medium, אז הוא צריך יותר אימון.
