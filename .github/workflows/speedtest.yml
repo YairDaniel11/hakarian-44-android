@@ -24,7 +24,9 @@ jobs:
 
       - name: Install Piper training code (CPU)
         run: |
-          python3 -m pip install --quiet torch --index-url https://download.pytorch.org/whl/cpu
+          # גרסאות חדשות של torch הסירו את torch.jit.script שהקוד של Piper 1.9.1 משתמש בו
+          python3 -m pip install --quiet "torch==2.6.0" --index-url https://download.pytorch.org/whl/cpu
+          python3 -c "import torch; print('torch', torch.__version__)"
           python3 -m pip install --quiet "piper-tts[train]==1.9.1"
 
       - name: Export untrained models
