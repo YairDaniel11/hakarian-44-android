@@ -17,8 +17,22 @@ import shutil
 import tempfile
 from pathlib import Path
 
-from onnxruntime.quantization import QuantType, quantize_dynamic
+import numpy as np
+from onnxruntime.quantization import CalibrationDataReader, QuantFormat, QuantType, quantize_dynamic, quantize_static
 from onnxruntime.quantization.shape_inference import quant_pre_process
+
+
+class RandomIds(CalibrationDataReader):
+    def __init__(self, n=8, length=60):
+        rng = np.random.default_rng(0)
+        self.items = iter([{
+            "input": rng.integers(1, 60, size=(1, length)).astype(np.int64),
+            "input_lengths": np.array([length], np.int64),
+            "scales": np.array([0.667, 1.0, 0.8], np.float32),
+        } for _ in range(n)])
+
+    def get_next(self):
+        return next(self.items, None)
 
 
 def main():
@@ -26,15 +40,25 @@ def main():
     ap.add_argument("input")
     ap.add_argument("output")
     ap.add_argument("--matmul-only", action="store_true", help="quantize only MatMul (not Conv)")
+    ap.add_argument("--static", action="store_true",
+                    help="static QDQ quantization (QLinearConv), calibrated on random phoneme ids: "
+                         "good enough to time; a real voice needs real sentences for calibration")
     args = ap.parse_args()
     ops = ["MatMul"] if args.matmul_only else ["MatMul", "Conv"]
+    if args.static:
+        ops = ["MatMul", "Conv", "ConvTranspose"]
     with tempfile.TemporaryDirectory() as tmp:
         # folds weights that the exporter wrote as computed values (e.g. shared flow weights)
         # into plain initializers, which the quantizer needs
         pre = str(Path(tmp) / "pre.onnx")
         quant_pre_process(args.input, pre, skip_symbolic_shape=True)
-        # ConvInteger in onnxruntime 1.16 takes uint8 weights
-        quantize_dynamic(pre, args.output, op_types_to_quantize=ops, weight_type=QuantType.QUInt8)
+        if args.static:
+            quantize_static(pre, args.output, RandomIds(), quant_format=QuantFormat.QDQ,
+                            op_types_to_quantize=ops, activation_type=QuantType.QUInt8,
+                            weight_type=QuantType.QUInt8, per_channel=False)
+        else:
+            # ConvInteger in onnxruntime 1.16 takes uint8 weights
+            quantize_dynamic(pre, args.output, op_types_to_quantize=ops, weight_type=QuantType.QUInt8)
     cfg = Path(args.input + ".json")
     if cfg.exists():
         shutil.copyfile(cfg, args.output + ".json")

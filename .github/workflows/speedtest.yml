@@ -49,6 +49,8 @@ jobs:
           python3 training/quantize_int8.py out/speed-medium.onnx out/speed-medium-int8.onnx
           python3 training/quantize_int8.py out/speed-medium.onnx out/speed-medium-int8mm.onnx --matmul-only
           python3 training/quantize_int8.py out/speed-x_low_dec128.onnx out/speed-x_low_dec128-int8.onnx
+          python3 training/quantize_int8.py out/speed-medium.onnx out/speed-medium-qdq.onnx --static
+          python3 training/quantize_int8.py out/speed-x_low_dec128.onnx out/speed-x_low_dec128-qdq.onnx --static
           python3 training/bench_cpu.py out/*.onnx | tee out/ci-cpu.txt
           ls -la out
 
@@ -70,6 +72,8 @@ jobs:
           speed-medium-int8        - הגודל של הקול הקיים, מכווץ (Conv + MatMul)
           speed-medium-int8mm      - הגודל של הקול הקיים, מכווץ חלקית (MatMul בלבד)
           speed-x_low_dec128-int8  - הקטן ביותר, מכווץ
+          speed-medium-qdq         - הגודל של הקול הקיים, כיווץ בשיטה שנייה (סטטי)
+          speed-x_low_dec128-qdq   - הקטן ביותר, כיווץ בשיטה שנייה (סטטי)
           TXT
           sed -i 's/^          //' out/README.txt
 
