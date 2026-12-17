@@ -28,6 +28,10 @@ python3 export_untrained.py x_low_dec128.onnx --hidden 96 --inter 96 --filter 38
   מהמפענח של נקודת medium, אז הוא צריך יותר אימון.
 - אם גם זה לא מספיק, נשארים עם בנק המשפטים + מטמון + הכנה לילית: הם נותנים תשובה מיידית בלי קשר למהירות הקול.
 
+**נמדד על ה-Qin ב-17.12 (2 תהליכונים, אותו משפט):** medium RTF 2.15, x_low RTF 1.82, x_low_dec128 RTF 0.77
+(שמע ראשון אחרי 0.3 שניות במקום 0.9). רק x_low_dec128 מהיר מזמן אמת, ולכן המתכון מאמן אותו
+(`--model.upsample_initial_channel 128`). המפענח שלו לא מתחיל מנקודת medium, אז צריך יותר אימון.
+
 ## שלב 1: נתונים
 
 - **SASPEECH** (OpenSLR 134): כ-30 שעות, מתוכן כ-4 שעות בתמלול ידני. רישיון: שימוש לא מסחרי בלבד (ועוד הגבלות -
@@ -54,6 +58,7 @@ python3 -m piper_tts.train fit \
   --data.batch_size 16 \
   --model.sample_rate 22050 \
   --model.hidden_channels 96 --model.inter_channels 96 --model.filter_channels 384 \
+  --model.upsample_initial_channel 128 \
   --model.warmstart_ckpt /content/ckpt/epoch=1999-step=484000.ckpt \
   --trainer.max_epochs 2000 \
   --trainer.default_root_dir /content/drive/MyDrive/hakarian/runs
