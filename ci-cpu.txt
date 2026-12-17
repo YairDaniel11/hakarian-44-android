@@ -1,0 +1,8 @@
+out/speed-medium-int8.onnx: RTF 0.231 on CI CPU
+out/speed-medium-int8mm.onnx: RTF 0.073 on CI CPU
+out/speed-medium-qdq.onnx: RTF 0.063 on CI CPU
+out/speed-medium.onnx: RTF 0.074 on CI CPU
+out/speed-x_low.onnx: RTF 0.059 on CI CPU
+out/speed-x_low_dec128-int8.onnx: RTF 0.112 on CI CPU
+out/speed-x_low_dec128-qdq.onnx: RTF 0.028 on CI CPU
+out/speed-x_low_dec128.onnx: RTF 0.029 on CI CPU
