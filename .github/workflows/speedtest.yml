@@ -10,7 +10,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   export:
@@ -55,3 +55,17 @@ jobs:
           name: speed-test
           path: out
           retention-days: 30
+
+      # עותק בענף נפרד, כי הורדת artifacts חסומה בחלק מהרשתות; מ-git אפשר למשוך גם משם.
+      - name: Push files to branch speedtest-files
+        if: github.event_name != 'pull_request'
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          cd out
+          git init -q -b speedtest-files
+          git config user.name "github-actions"
+          git config user.email "github-actions@users.noreply.github.com"
+          git add -A
+          git commit -q -m "speed test models from ${GITHUB_SHA::7}"
+          git push -q --force "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git" speedtest-files
