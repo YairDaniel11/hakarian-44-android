@@ -7,6 +7,8 @@ on:
     paths:
       - .github/workflows/speedtest.yml
       - training/export_untrained.py
+      - training/quantize_int8.py
+      - training/bench_cpu.py
   workflow_dispatch:
 
 permissions:
@@ -36,6 +38,19 @@ jobs:
           python3 training/export_untrained.py out/speed-x_low.onnx --hidden 96 --inter 96 --filter 384
           python3 training/export_untrained.py out/speed-x_low_dec128.onnx --hidden 96 --inter 96 --filter 384 --upsample-initial 128
           ls -la out
+
+      - name: 8-bit copies
+        run: |
+          # אותה גרסה של onnxruntime כמו באפליקציה (1.16), כדי שהקבצים ייטענו בה
+          python3 -m pip install --quiet "onnxruntime==1.16.3" "onnx==1.14.1"
+          python3 training/quantize_int8.py out/speed-medium.onnx out/speed-medium-int8.onnx
+          python3 training/quantize_int8.py out/speed-medium.onnx out/speed-medium-int8mm.onnx --matmul-only
+          python3 training/quantize_int8.py out/speed-x_low_dec128.onnx out/speed-x_low_dec128-int8.onnx
+          python3 training/bench_cpu.py out/*.onnx | tee out/ci-cpu.txt
+          ls -la out
+
+      - name: README
+        run: |
           cat > out/README.txt <<'TXT'
           בדיקת מהירות - מודלים לא מאומנים (משמיעים רעש, זה צפוי)
 
@@ -47,6 +62,11 @@ jobs:
           speed-medium       - הגודל של הקול הקיים (לשם השוואה)
           speed-x_low        - הקול הקטן שהאימון ייצור
           speed-x_low_dec128 - קטן עוד יותר (מפענח צר), צריך יותר אימון
+
+          גרסאות 8 ביט (int8) - האם כיווץ מאיץ על המכשיר:
+          speed-medium-int8        - הגודל של הקול הקיים, מכווץ (Conv + MatMul)
+          speed-medium-int8mm      - הגודל של הקול הקיים, מכווץ חלקית (MatMul בלבד)
+          speed-x_low_dec128-int8  - הקטן ביותר, מכווץ
           TXT
           sed -i 's/^          //' out/README.txt
 
