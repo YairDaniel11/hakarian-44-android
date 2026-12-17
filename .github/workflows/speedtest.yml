@@ -9,6 +9,7 @@ on:
       - training/export_untrained.py
       - training/quantize_int8.py
       - training/bench_cpu.py
+      - training/clear_execstack.py
   workflow_dispatch:
 
 permissions:
@@ -43,6 +44,8 @@ jobs:
         run: |
           # אותה גרסה של onnxruntime כמו באפליקציה (1.16), כדי שהקבצים ייטענו בה
           python3 -m pip install --quiet "onnxruntime==1.16.3" "onnx==1.14.1"
+          # ה-wheel של 1.16 מבקש מחסנית ניתנת להרצה, וליבות לינוקס חדשות מסרבות לטעון אותו
+          python3 training/clear_execstack.py $(python3 -c "import glob,site; print(' '.join(glob.glob(site.getsitepackages()[0] + '/onnxruntime/capi/*.so')))")
           python3 training/quantize_int8.py out/speed-medium.onnx out/speed-medium-int8.onnx
           python3 training/quantize_int8.py out/speed-medium.onnx out/speed-medium-int8mm.onnx --matmul-only
           python3 training/quantize_int8.py out/speed-x_low_dec128.onnx out/speed-x_low_dec128-int8.onnx
