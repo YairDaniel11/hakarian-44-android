@@ -6,6 +6,11 @@
 את האימון עצמו לא הרצתי (אין כאן GPU). כל הדגלים והנתיבים כאן נבדקו מול piper1-gpl גרסה 1.9.1
 (`docs/TRAINING.md` והקוד), אבל המתכון כולו לא רץ מקצה לקצה.
 
+**Kaggle:** `kaggle_train.ipynb` עושה את אותו הדבר ב-Kaggle (כרטיס גרפי בחינם, הרצות של עד 12 שעות).
+מייבאים אותה ב-File > Import Notebook, מפעילים GPU ו-Internet ב-Settings, ומריצים ב-Save & Run All (Commit).
+כל הרצה עוצרת לבד אחרי כ-10:45 שעות, מייצאת `voice.onnx` ושומרת `last.ckpt` ב-Output. כדי להמשיך מצרפים את
+ה-Output של הגרסה הקודמת ב-Add Input, והמחברת ממשיכה ממנו לבד.
+
 המחברת `colab_train.ipynb` מריצה את שלבים 1–3 ב-Colab. היא מושכת את הקוד מ-GitHub,
 כרגע מהענף `narrator-fast` (משנים את `BRANCH` ל-`main` אחרי מיזוג). פותחים אותה ב-Colab: File > Open notebook > GitHub, המאגר `YairDaniel11/hakarian-44-android`, הענף `narrator-fast`.
 
