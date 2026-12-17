@@ -1,0 +1,14 @@
+name: Release test voices
+on: workflow_dispatch
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: speedtest-files
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create speedtest-int8 speed-medium-qdq.onnx speed-medium-qdq.onnx.json speed-medium-int8.onnx speed-medium-int8.onnx.json --prerelease --target speedtest-files --title "Test voices int8" --notes "Copy all four files to the Hakarian folder"
