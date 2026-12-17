@@ -43,7 +43,7 @@ jobs:
       - name: 8-bit copies
         run: |
           # אותה גרסה של onnxruntime כמו באפליקציה (1.16), כדי שהקבצים ייטענו בה
-          python3 -m pip install --quiet "onnxruntime==1.16.3" "onnx==1.14.1"
+          python3 -m pip install --quiet "onnxruntime==1.16.3" "onnx==1.14.1" "numpy<2"
           # ה-wheel של 1.16 מבקש מחסנית ניתנת להרצה, וליבות לינוקס חדשות מסרבות לטעון אותו
           python3 training/clear_execstack.py $(python3 -c "import glob,site; print(' '.join(glob.glob(site.getsitepackages()[0] + '/onnxruntime/capi/*.so')))")
           python3 training/quantize_int8.py out/speed-medium.onnx out/speed-medium-int8.onnx

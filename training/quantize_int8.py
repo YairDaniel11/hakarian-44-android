@@ -14,9 +14,11 @@ The .onnx.json next to the input is copied next to the output.
 """
 import argparse
 import shutil
+import tempfile
 from pathlib import Path
 
 from onnxruntime.quantization import QuantType, quantize_dynamic
+from onnxruntime.quantization.shape_inference import quant_pre_process
 
 
 def main():
@@ -26,8 +28,13 @@ def main():
     ap.add_argument("--matmul-only", action="store_true", help="quantize only MatMul (not Conv)")
     args = ap.parse_args()
     ops = ["MatMul"] if args.matmul_only else ["MatMul", "Conv"]
-    # ConvInteger in onnxruntime 1.16 takes uint8 weights
-    quantize_dynamic(args.input, args.output, op_types_to_quantize=ops, weight_type=QuantType.QUInt8)
+    with tempfile.TemporaryDirectory() as tmp:
+        # folds weights that the exporter wrote as computed values (e.g. shared flow weights)
+        # into plain initializers, which the quantizer needs
+        pre = str(Path(tmp) / "pre.onnx")
+        quant_pre_process(args.input, pre, skip_symbolic_shape=True)
+        # ConvInteger in onnxruntime 1.16 takes uint8 weights
+        quantize_dynamic(pre, args.output, op_types_to_quantize=ops, weight_type=QuantType.QUInt8)
     cfg = Path(args.input + ".json")
     if cfg.exists():
         shutil.copyfile(cfg, args.output + ".json")
